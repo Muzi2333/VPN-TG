@@ -758,24 +758,8 @@ class VpnSettingsActivity : BaseFragment() {
                 layoutParams = marginParams(bottom = dp(8))
             }
 
-            // Protocol badge
-            val badge = TextView(ctx).apply {
-                // "SHADOWSOCKS" alone would take a third of the row.
-                text = config.protocolLabel.uppercase().let { if (it == "SHADOWSOCKS") "SS" else it }
-                textSize = 9f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (isActive) COLOR_GREEN else COLOR_ACCENT)
-                background = makeRoundRect(dp(6),
-                    if (isActive) 0x334CAF50 else COLOR_ACCENT_BG)
-                setPadding(dp(8), dp(3), dp(8), dp(3))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(12) }
-            }
-            card.addView(badge)
-
-            // Info
+            // Info: the name owns the whole first row; protocol badge, address and latency
+            // sit together on the second row so a long node name is not squeezed by the badge.
             val info = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -790,6 +774,31 @@ class VpnSettingsActivity : BaseFragment() {
             }
             info.addView(name)
 
+            val meta = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            // Protocol badge — second row, tighter padding so it takes minimal space.
+            meta.addView(TextView(ctx).apply {
+                // "SHADOWSOCKS" alone would take a third of the row.
+                text = config.protocolLabel.uppercase().let { if (it == "SHADOWSOCKS") "SS" else it }
+                textSize = 9f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (isActive) COLOR_GREEN else COLOR_ACCENT)
+                background = makeRoundRect(dp(5),
+                    if (isActive) 0x334CAF50 else COLOR_ACCENT_BG)
+                setPadding(dp(5), dp(2), dp(5), dp(2))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+            })
+
             val detail = TextView(ctx).apply {
                 text = "${config.address}:${config.port}"
                 setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
@@ -797,13 +806,12 @@ class VpnSettingsActivity : BaseFragment() {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
-            info.addView(detail)
-            card.addView(info)
+            meta.addView(detail, LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            // Latency badge. Kept as its own box rather than appended to the address line so
-            // it stays readable and does not get truncated with a long host name. A server
-            // with no result at all gets no badge — showing "0ms" would read as the fastest
-            // server on the list when in fact it is the one that could not be measured.
+            // Latency badge. Own box on the second row, after the address, so the name keeps
+            // the whole first line. A server with no result at all gets no badge — showing
+            // "0ms" would read as the fastest server when in fact it could not be measured.
             val delay = latency[config.id]
             val measured = SingBoxLatency.isMeasured(delay)
             if (measured || SingBoxLatency.isFailed(delay)) {
@@ -813,19 +821,22 @@ class VpnSettingsActivity : BaseFragment() {
                     delay < 1500 -> COLOR_ORANGE
                     else -> COLOR_RED
                 }
-                card.addView(TextView(ctx).apply {
+                meta.addView(TextView(ctx).apply {
                     text = if (measured) "${delay}ms" else "✕"
                     textSize = 10f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(color)
                     background = makeRoundRect(dp(6), (color and 0x00FFFFFF) or 0x33000000)
-                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    setPadding(dp(6), dp(2), dp(6), dp(2))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { marginStart = dp(8) }
+                    ).apply { marginStart = dp(6) }
                 })
             }
+
+            info.addView(meta)
+            card.addView(info)
 
             if (isActive) {
                 val activeLabel = TextView(ctx).apply {
