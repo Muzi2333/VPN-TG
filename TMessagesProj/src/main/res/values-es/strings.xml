@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="AppName">Telegram</string>
-    <string name="AppNameBeta">Telegram Beta</string>
+    <string name="AppName">VPN TG</string>
+    <string name="AppNameBeta">VPN TG Beta</string>
     <string name="LanguageName">Español</string>
     <string name="English">Inglés</string>
     <string name="LanguageNameInEnglish">Spanish</string>
@@ -662,7 +662,7 @@
     <string name="AuthAnotherClientUrl">Este código se puede utilizar para permitir que alguien inicie sesión en tu cuenta de Telegram.\n\nPara confirmar el inicio de sesión, ve a Ajustes &gt; Dispositivos &gt; Escanear QR y escanea el código.</string>
     <string name="QRCodePermissionNoCameraWithHint">**Telegram** necesita acceso a la cámara para que puedas escanear códigos QR. Toca Ajustes &gt; Permisos, y activa **Cámara**.</string>
     <string name="SetProfilePhoto">Poner foto de perfil</string>
-    <string name="AppUpdate">Actualizar Telegram</string>
+    <string name="AppUpdate">Actualizar VPN TG</string>
     <string name="AppUpdateVersionAndSize">Versión %1$s • %2$s</string>
     <string name="AppUpdateDownloading">Descargando… %1$d %%</string>
     <string name="AppUpdateNow">Actualizar ahora</string>
