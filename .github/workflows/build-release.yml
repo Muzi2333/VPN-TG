@@ -1,0 +1,124 @@
+name: Build & release APK
+
+# Builds the standalone VPN TG APK (arm64 + armv7) and attaches both to a GitHub Release.
+# The in-app updater (GithubUpdaterController) expects assets named
+#   VPN-TG-<APP_VERSION_NAME>-<APP_VERSION_CODE*10+abiVersionCode>-<arm64|armv7>-standalone.apk
+# where abiVersionCode is 9 for arm64 (afat) and 7 for armv7 (afat32).
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+                     "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Write local.properties (Telegram API credentials)
+        env:
+          TG_APP_ID: ${{ secrets.TG_APP_ID }}
+          TG_APP_HASH: ${{ secrets.TG_APP_HASH }}
+        run: |
+          if [ -z "$TG_APP_ID" ] || [ -z "$TG_APP_HASH" ]; then
+            echo "::error::Missing repository secrets TG_APP_ID / TG_APP_HASH. Add them in Settings > Secrets and variables > Actions (from https://my.telegram.org)."
+            exit 1
+          fi
+          {
+            echo "sdk.dir=$ANDROID_SDK_ROOT"
+            echo "APP_ID=$TG_APP_ID"
+            echo "APP_HASH=$TG_APP_HASH"
+          } > local.properties
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.gradle/vpntg-xray
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Build standalone APKs (arm64 + armv7)
+        run: |
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone \
+                    :TMessagesProj_AppStandalone:assembleAfat32Standalone \
+                    --no-daemon --stacktrace
+
+      - name: Name release assets
+        id: assets
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -E '^APP_VERSION_NAME=' gradle.properties | head -1 | cut -d= -f2 | tr -d '\r')
+          CODE=$(grep -E '^APP_VERSION_CODE=' gradle.properties | head -1 | cut -d= -f2 | tr -d '\r')
+          ARM64_CODE=$((CODE * 10 + 9))
+          ARMV7_CODE=$((CODE * 10 + 7))
+          ARM64_APK=$(find TMessagesProj_AppStandalone/build/outputs/apk/afat -name '*.apk' | head -1)
+          ARMV7_APK=$(find TMessagesProj_AppStandalone/build/outputs/apk/afat32 -name '*.apk' | head -1)
+          if [ -z "$ARM64_APK" ] || [ -z "$ARMV7_APK" ]; then
+            echo "::error::Expected APKs not found (arm64='$ARM64_APK' armv7='$ARMV7_APK')"
+            find TMessagesProj_AppStandalone/build/outputs -maxdepth 6 -type f || true
+            exit 1
+          fi
+          mkdir -p dist
+          ARM64_NAME="VPN-TG-${VERSION}-${ARM64_CODE}-arm64-standalone.apk"
+          ARMV7_NAME="VPN-TG-${VERSION}-${ARMV7_CODE}-armv7-standalone.apk"
+          cp "$ARM64_APK" "dist/$ARM64_NAME"
+          cp "$ARMV7_APK" "dist/$ARMV7_NAME"
+          {
+            echo "version=$VERSION"
+            echo "code=$CODE"
+            echo "arm64_name=$ARM64_NAME"
+            echo "armv7_name=$ARMV7_NAME"
+            echo "tag=v$VERSION"
+          } >> "$GITHUB_OUTPUT"
+          ls -lh dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.assets.outputs.version }}
+          CODE: ${{ steps.assets.outputs.code }}
+          TAG: ${{ steps.assets.outputs.tag }}
+          ARM64_NAME: ${{ steps.assets.outputs.arm64_name }}
+          ARMV7_NAME: ${{ steps.assets.outputs.armv7_name }}
+        run: |
+          set -euo pipefail
+          NOTES=$(printf 'VPN TG %s — based on Telegram Android %s (APP_VERSION_CODE %s).\n\n- arm64: `%s`\n- armv7: `%s`\n\nThe in-app updater checks this repository\x27s latest GitHub Release and verifies the APK signature against the installed app.\n' "$VERSION" "$VERSION" "$CODE" "$ARM64_NAME" "$ARMV7_NAME")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/$ARM64_NAME" "dist/$ARMV7_NAME" --clobber
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            gh release create "$TAG" "dist/$ARM64_NAME" "dist/$ARMV7_NAME" --title "VPN TG $VERSION" --notes "$NOTES"
+          else
+            gh release create "$TAG" "dist/$ARM64_NAME" "dist/$ARMV7_NAME" --target "$GITHUB_SHA" --title "VPN TG $VERSION" --notes "$NOTES"
+          fi
