@@ -2,6 +2,10 @@ import org.gradle.nativeplatform.platform.internal.DefaultNativePlatform
 
 apply plugin: 'com.android.library'
 apply plugin: 'org.telegram.build-plugin'
+// VPN TG adds Kotlin sources (org/telegram/ui/vpn/*.kt) to this module; upstream 13.4.6 has none,
+// so the build plugin doesn't apply Kotlin on its own. Declare it explicitly (AGP 8 / KGP 2.1).
+apply plugin: 'kotlin-android'
+apply plugin: 'kotlin-parcelize'
 apply plugin: 'idea'
 
 idea {
