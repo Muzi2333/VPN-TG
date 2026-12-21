@@ -20,6 +20,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TL_smsjobs;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.AboutAppActivity;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.BulletinFactory;
@@ -34,6 +35,12 @@ import org.telegram.ui.SMSSubscribeSheet;
 import java.io.File;
 
 public class ApplicationLoaderImpl extends ApplicationLoader {
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        UpdateCheckJobService.schedule(this);
+    }
+
     @Override
     protected String onGetApplicationId() {
         return BuildConfig.APPLICATION_ID;
@@ -100,6 +107,61 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
 
     @Override
     public boolean showUpdateAppPopup(Context context, TLRPC.TL_help_appUpdate update, int account) {
+        try {
+            (new UpdateAppAlertDialog(context, update, account)).show();
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        return true;
+    }
+
+    @Override
+    public boolean isCustomUpdate() {
+        return true;
+    }
+
+    @Override
+    public BetaUpdate getUpdate() {
+        return GithubUpdaterController.getInstance().getUpdate();
+    }
+
+    @Override
+    public void checkUpdate(boolean force, Runnable whenDone) {
+        GithubUpdaterController.getInstance().checkForUpdate(force, whenDone);
+    }
+
+    @Override
+    public boolean isLastUpdateCheckFailed() {
+        return GithubUpdaterController.getInstance().isLastCheckFailed();
+    }
+
+    @Override
+    public void downloadUpdate() {
+        GithubUpdaterController.getInstance().downloadUpdate();
+    }
+
+    @Override
+    public void cancelDownloadingUpdate() {
+        GithubUpdaterController.getInstance().cancelDownloadingUpdate();
+    }
+
+    @Override
+    public boolean isDownloadingUpdate() {
+        return GithubUpdaterController.getInstance().isDownloading();
+    }
+
+    @Override
+    public float getDownloadingUpdateProgress() {
+        return GithubUpdaterController.getInstance().getDownloadingProgress();
+    }
+
+    @Override
+    public File getDownloadedUpdateFile() {
+        return GithubUpdaterController.getInstance().getDownloadedFile();
+    }
+
+    @Override
+    public boolean showCustomUpdateAppPopup(Context context, BetaUpdate update, int account) {
         try {
             (new UpdateAppAlertDialog(context, update, account)).show();
         } catch (Exception e) {
@@ -276,6 +338,9 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
 
     @Override
     public BaseFragment openSettings(int n) {
+        if (n == UpdateCheckJobService.OPEN_SETTINGS_ABOUT_APP) {
+            return new AboutAppActivity();
+        }
         if (n == 13) {
             if (SMSJobController.getInstance(UserConfig.selectedAccount).getState() == SMSJobController.STATE_JOINED) {
                 return new SMSStatsActivity();
