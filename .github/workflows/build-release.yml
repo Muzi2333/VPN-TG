@@ -58,6 +58,33 @@ jobs:
             echo "APP_HASH=$TG_APP_HASH"
           } > local.properties
 
+      - name: Configure release signing
+        # Optional but strongly recommended for anything you distribute: decode your own
+        # keystore from RELEASE_KEYSTORE_BASE64 and hand its path/passwords to Gradle via
+        # ORG_GRADLE_PROJECT_* properties. Without the secret the APK is signed with the
+        # public test keystore committed upstream, and the job logs a warning.
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::warning::RELEASE_KEYSTORE_BASE64 is not set — this APK uses the public Telegram test keystore. Add RELEASE_KEYSTORE_BASE64 / RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD in Settings > Secrets and variables > Actions before distributing."
+            exit 0
+          fi
+          if [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ]; then
+            echo "::error::RELEASE_KEYSTORE_BASE64 is set but RELEASE_STORE_PASSWORD or RELEASE_KEY_ALIAS is missing."
+            exit 1
+          fi
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/vpntg-release.keystore"
+          {
+            printf 'ORG_GRADLE_PROJECT_VPNTG_KEYSTORE_FILE=%s\n' "$RUNNER_TEMP/vpntg-release.keystore"
+            printf 'ORG_GRADLE_PROJECT_VPNTG_KEYSTORE_PASSWORD=%s\n' "$RELEASE_STORE_PASSWORD"
+            printf 'ORG_GRADLE_PROJECT_VPNTG_KEY_ALIAS=%s\n' "$RELEASE_KEY_ALIAS"
+            printf 'ORG_GRADLE_PROJECT_VPNTG_KEY_PASSWORD=%s\n' "${RELEASE_KEY_PASSWORD:-$RELEASE_STORE_PASSWORD}"
+          } >> "$GITHUB_ENV"
+
       - name: Cache Gradle
         uses: actions/cache@v4
         with:
