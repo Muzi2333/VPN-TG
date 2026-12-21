@@ -1,0 +1,83 @@
+name: Upstream sync
+
+# Checks TelegramMessenger/Telegram-Android for a newer version and rebases the VPN TG
+# patch layer onto a fresh upstream snapshot. Clean rebase -> force-pushes upstream-base
+# and main (and can dispatch the release build). Conflicts -> opens an issue with details
+# and leaves main untouched.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only attempt the rebase locally (never push)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HAS_PAT: ${{ secrets.SYNC_PAT != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_PAT || github.token }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Sync with upstream
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT || github.token }}
+        run: |
+          set +e
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}" = "true" ]; then
+            PUSH_FLAG=""
+          else
+            PUSH_FLAG="--push"
+          fi
+          bash scripts/sync-upstream.sh $PUSH_FLAG 2>&1 | tee sync.log
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exit_code=$code"
+          # Exit code 3 = rebase conflicts; the report is written to sync-conflicts.md.
+          if [ "$code" -ne 0 ] && [ "$code" -ne 3 ]; then
+            exit "$code"
+          fi
+
+      - name: Open issue for manual rebase
+        if: steps.sync.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT || github.token }}
+          NEW_VERSION: ${{ steps.sync.outputs.new_version }}
+          SYNC_BRANCH: ${{ steps.sync.outputs.sync_branch }}
+        run: |
+          title="Upstream Telegram ${NEW_VERSION} needs a manual rebase"
+          existing=$(gh issue list --state open --search "${title} in:title" --json number -q '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file sync-conflicts.md
+          else
+            gh issue create --title "$title" --body-file sync-conflicts.md
+          fi
+
+      - name: Trigger release build for the new upstream version
+        if: steps.sync.outputs.pushed == 'true' && steps.sync.outputs.conflict != 'true' && env.HAS_PAT == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT }}
+        run: |
+          gh workflow run build-release.yml --ref main
