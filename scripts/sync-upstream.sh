@@ -209,7 +209,10 @@ if ! GIT_EDITOR=true git rebase --onto "$NEW_BASE" "$OLD_BASE" > "$TMP_DIR/rebas
     echo "git checkout main && git pull --ff-only"
     echo "bash scripts/sync-upstream.sh --leave-conflicts   # snapshot + rebase, stops at conflicts"
     echo "# resolve the files above, then: git add <files> && git rebase --continue (repeat)"
-    echo "# when the rebase completes, publish the rebased base and main:"
+    echo "# when the rebase completes, verify that no VPN TG patch was lost:"
+    echo "python3 scripts/verify-patches.py --report sync-patch-check.md"
+    echo "# only if that passes, publish the rebased base and main (see"
+    echo "# patches/patch-integrity.json for the markers that must survive):"
     echo "git push --force --atomic origin \\"
     echo "  $NEW_BASE:refs/heads/$BASE_REF HEAD:refs/heads/$BRANCH HEAD:refs/heads/$SYNC_BRANCH"
     echo '```'
