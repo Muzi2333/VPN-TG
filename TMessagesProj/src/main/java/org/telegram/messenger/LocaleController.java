@@ -548,6 +548,7 @@ public class LocaleController {
     }
 
     private boolean loadingRemoteLanguages;
+    private boolean remoteLanguagesRetry;
 
     public ArrayList<LocaleInfo> languages = new ArrayList<>();
     public ArrayList<LocaleInfo> unofficialLanguages = new ArrayList<>();
@@ -3375,15 +3376,29 @@ public class LocaleController {
 
     public void loadRemoteLanguages(final int currentAccount, boolean applyCurrent) {
         if (loadingRemoteLanguages) {
+            // A request is already in flight (possibly sent before the VPN came up); retry once
+            // it finishes so a proxy change in the meantime is not lost.
+            remoteLanguagesRetry = true;
             return;
         }
         loadingRemoteLanguages = true;
+        remoteLanguagesRetry = false;
         TLRPC.TL_langpack_getLanguages req = new TLRPC.TL_langpack_getLanguages();
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-            if (response instanceof Vector) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    loadingRemoteLanguages = false;
-                    Vector res = (Vector) response;
+            AndroidUtilities.runOnUIThread(() -> {
+                loadingRemoteLanguages = false;
+                if (!(response instanceof Vector)) {
+                    // Without resetting the flag a failed first attempt (e.g. offline before the
+                    // VPN is connected) would block every later retry.
+                    FileLog.d("loadRemoteLanguages failed: " + (error != null ? error.text : "no response"));
+                    if (remoteLanguagesRetry) {
+                        remoteLanguagesRetry = false;
+                        loadRemoteLanguages(currentAccount, applyCurrent);
+                    }
+                    return;
+                }
+                remoteLanguagesRetry = false;
+                Vector res = (Vector) response;
                     for (int a = 0, size = remoteLanguages.size(); a < size; a++) {
                         remoteLanguages.get(a).serverIndex = Integer.MAX_VALUE;
                     }
@@ -3440,11 +3455,10 @@ public class LocaleController {
                     }
                     saveOtherLanguages();
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.suggestedLangpack);
-                    if (applyCurrent) {
-                        applyLanguage(currentLocaleInfo, true, false, currentAccount);
-                    }
-                });
-            }
+                if (applyCurrent) {
+                    applyLanguage(currentLocaleInfo, true, false, currentAccount);
+                }
+            });
         }, ConnectionsManager.RequestFlagWithoutLogin);
     }
 

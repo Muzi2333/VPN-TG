@@ -981,6 +981,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
                 break;
             }
+            case 100: // VPN TG; ids below 100 are upstream's
+                presentFragment(new org.telegram.ui.vpn.VpnSettingsActivity());
+                break;
         }
     }
 

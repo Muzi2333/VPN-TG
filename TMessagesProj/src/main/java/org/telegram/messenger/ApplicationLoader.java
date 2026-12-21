@@ -46,6 +46,9 @@ import org.telegram.ui.Components.ForegroundDetector;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.IUpdateLayout;
 import org.telegram.ui.LauncherIconController;
+import com.telegram.vpncore.VpnConfigRepository;
+import com.telegram.vpncore.VpnProxyManager;
+import org.telegram.ui.vpn.TelegramProxyBridge;
 
 import java.io.File;
 import java.util.Locale;
@@ -383,6 +386,92 @@ public class ApplicationLoader extends Application {
         //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
         //    Choreographer60FpsContent.getInstance().addFrameCallback(debugEverySecondChecks, 1);
         //}
+
+        // Restore VPN state if it was running before the app was closed
+        // and subscribe to foreground/background events: the tunnel runs while the app is
+        // visible, and in the background only with Telegram's Background Connection on.
+        //
+        // The global ConnectionListener ensures TelegramProxyBridge.enableProxy() is called
+        // whenever xray-core transitions to Connected — regardless of whether the VPN settings
+        // fragment is currently open. This fixes "proxy connecting" after leaving the screen.
+        try {
+            VpnConfigRepository vpnRepo = new VpnConfigRepository(applicationContext);
+            // Runs before anything reads these settings, and here rather than in the VPN
+            // screen so it also applies to users who never open it.
+            vpnRepo.applyForcedDefaultsOnce();
+            VpnProxyManager vpnManager = VpnProxyManager.Companion.getInstance(applicationContext);
+
+            // Wire up proxy ↔ Telegram globally (fires on every connect/disconnect).
+            vpnManager.addConnectionListener(new VpnProxyManager.ConnectionListener() {
+                @Override
+                public void onProxyConnected(String host, int port, String username, String password) {
+                    TelegramProxyBridge.INSTANCE.enableProxy(host, port, username, password);
+                }
+
+                @Override
+                public void onProxyDisconnected() {
+                    TelegramProxyBridge.INSTANCE.disableProxy();
+                }
+            });
+
+            // Auto-reconnect is otherwise only applied once the VPN screen is opened.
+            vpnManager.setAutoReconnect(applicationContext.getSharedPreferences("vpn_settings", MODE_PRIVATE)
+                    .getBoolean("auto_reconnect", false));
+
+            // A process started in the background (FCM push, keep-alive service, boot) never gets
+            // onBecameBackground, so starting here would leave the tunnel running; without
+            // Background Connection onBecameForeground starts it instead.
+            if (vpnRepo.isVpnRunning() && isVpnBackgroundAllowed()) {
+                com.telegram.vpncore.VpnConfig activeConfig = vpnRepo.getActive();
+                if (activeConfig != null) {
+                    vpnManager.startProxy(activeConfig);  // listener will call enableProxy when ready
+                }
+            }
+
+            // Subscriptions that went stale while the app was closed are refreshed right away.
+            com.telegram.vpncore.SubscriptionUpdater.INSTANCE.refreshStaleAsync(applicationContext);
+
+            VpnOutgoingKeeper outgoingKeeper = new VpnOutgoingKeeper(vpnRepo, vpnManager);
+            ForegroundDetector.getInstance().addListener(new ForegroundDetector.Listener() {
+                @Override
+                public void onBecameForeground() {
+                    outgoingKeeper.onForeground();
+                    // Before the early returns: those only concern the tunnel, and a
+                    // long-backgrounded app is exactly when the list is likely stale.
+                    com.telegram.vpncore.SubscriptionUpdater.INSTANCE.refreshStaleAsync(applicationContext);
+                    if (!vpnRepo.isVpnRunning()) {
+                        // Nothing to restore, but the app still wants a tunnel on launch (fresh
+                        // install, or an earlier attempt failed). Bring it up unless the user
+                        // explicitly disconnected (that opt-out lives in VpnAutoConnect).
+                        com.telegram.vpncore.VpnAutoConnect.INSTANCE.connectOnLaunch(applicationContext);
+                        return;
+                    }
+                    // Always called, even while Connected/Connecting: it also cancels a pause
+                    // queued by onBecameBackground, and is a no-op for a tunnel that is up.
+                    if (vpnRepo.getActive() != null) {
+                        vpnManager.resumeProxy();  // fast path after a background pause
+                    }
+                }
+
+                @Override
+                public void onBecameBackground() {
+                    // Pauses the tunnel (without clearing vpn_running) once outgoing messages
+                    // and uploads are sent; at once if there are none.
+                    outgoingKeeper.onBackground();
+                }
+            });
+        } catch (Exception e) {
+            FileLog.e("Failed to restore VPN state", e);
+        }
+    }
+
+    /** The VPN tunnel may stay up in the background only with Telegram's Background Connection on. */
+    public static boolean isVpnBackgroundAllowed() {
+        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
+        if (preferences.contains("pushConnection")) {
+            return preferences.getBoolean("pushConnection", true);
+        }
+        return MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("backgroundConnection", false);
     }
 
     private final Runnable debugEverySecondChecks = () -> AndroidUtilities.runOnUIThread(() -> {
@@ -744,6 +833,10 @@ public class ApplicationLoader extends Application {
         return 0.0f;
     }
     public void checkUpdate(boolean force, Runnable whenDone) {}
+
+    public boolean isLastUpdateCheckFailed() {
+        return false;
+    }
     public BetaUpdate getUpdate() {
         return null;
     }

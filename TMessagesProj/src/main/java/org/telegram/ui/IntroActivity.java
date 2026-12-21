@@ -47,6 +47,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
@@ -72,7 +73,6 @@ import org.telegram.tgnet.Vector;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeColors;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Components.BottomPagesView;
@@ -82,8 +82,12 @@ import org.telegram.ui.Components.RLottieImageView;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.SimpleThemeDescription;
 import org.telegram.ui.Components.voip.CellFlickerDrawable;
+import com.telegram.vpncore.VpnAutoConnect;
+import org.telegram.ui.vpn.VpnSettingsActivity;
+import org.telegram.ui.vpn.VpnUiText;
 
 import java.util.ArrayList;
+import java.util.Locale;
 
 import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGLConfig;
@@ -107,6 +111,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     private TextView startMessagingButton;
     private FrameLayout frameLayout2;
     private FrameLayout frameContainerView;
+    private TextView vpnButtonView;
+    private boolean pendingChineseSwitch;
 
     private RLottieDrawable darkThemeDrawable;
 
@@ -199,6 +205,13 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 if (marginLayoutParams.topMargin != newTopMargin) {
                     marginLayoutParams.topMargin = newTopMargin;
                     themeFrameLayout.requestLayout();
+                }
+                if (vpnButtonView != null) {
+                    MarginLayoutParams vpnLayoutParams = (MarginLayoutParams) vpnButtonView.getLayoutParams();
+                    if (vpnLayoutParams.topMargin != newTopMargin) {
+                        vpnLayoutParams.topMargin = newTopMargin;
+                        vpnButtonView.requestLayout();
+                    }
                 }
             }
         };
@@ -397,7 +410,22 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         switchLanguageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         frameContainerView.addView(switchLanguageTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 30, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, 0, 0, 20));
         switchLanguageTextView.setOnClickListener(v -> {
-            if (startPressed || localeInfo == null) {
+            if (startPressed) {
+                return;
+            }
+            if (localeInfo == null) {
+                // The Chinese pack list/download needs Telegram to be reachable. The app connects
+                // the VPN automatically on launch; remember the choice, say so, and open the
+                // (bundled-Chinese, see VpnUiText) VPN screen so the connection progress is
+                // visible if the tunnel needs attention. The language is applied once the pack
+                // list arrives (see didReceivedNotification).
+                pendingChineseSwitch = true;
+                VpnUiText.setPreferChinese(v.getContext(), true);
+                if (getParentActivity() != null) {
+                    Toast.makeText(getParentActivity(), VpnUiText.get(v.getContext(), R.string.VpnAutoConnectingForChinese), Toast.LENGTH_LONG).show();
+                }
+                VpnAutoConnect.INSTANCE.connectNow(ApplicationLoader.applicationContext);
+                showVpnScreenIfStillPending();
                 return;
             }
             startPressed = true;
@@ -425,11 +453,32 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
         frameContainerView.addView(themeFrameLayout, LayoutHelper.createFrame(64, 64, Gravity.TOP | Gravity.RIGHT, 0, themeMargin, themeMargin, 0));
 
+        vpnButtonView = new TextView(context);
+        vpnButtonView.setText("VPN");
+        vpnButtonView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        vpnButtonView.setTypeface(AndroidUtilities.bold());
+        vpnButtonView.setGravity(Gravity.CENTER);
+        vpnButtonView.setTextColor(Color.WHITE);
+        GradientDrawable vpnButtonBackground = new GradientDrawable();
+        vpnButtonBackground.setShape(GradientDrawable.RECTANGLE);
+        vpnButtonBackground.setCornerRadius(dp(18));
+        vpnButtonBackground.setColor(0x66000000);
+        vpnButtonView.setBackground(vpnButtonBackground);
+        vpnButtonView.setPadding(dp(14), 0, dp(14), 0);
+        vpnButtonView.setContentDescription("VPN");
+        vpnButtonView.setOnClickListener(v -> presentFragment(new VpnSettingsActivity()));
+        frameContainerView.addView(vpnButtonView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 36, Gravity.TOP | Gravity.LEFT, 16, themeMargin + (AndroidUtilities.isTablet() ? 0 : AndroidUtilities.statusBarHeight), 0, 0));
+
         fragmentView = scrollView;
 
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.suggestedLangpack);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.proxySettingsChanged);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.configLoaded);
         ConnectionsManager.getInstance(currentAccount).updateDcSettings();
+        // Get the tunnel up right away: Telegram (and its language packs) is unreachable
+        // without it on a blocked network, and the user should not have to find the VPN
+        // screen before anything works.
+        VpnAutoConnect.INSTANCE.connectOnLaunch(ApplicationLoader.applicationContext);
         LocaleController.getInstance().loadRemoteLanguages(currentAccount);
         checkContinueText();
         justCreated = true;
@@ -471,19 +520,39 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
         destroyed = true;
-        AndroidUtilities.cancelRunOnUIThread(reloadGlTexturesRunnable);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.suggestedLangpack);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.proxySettingsChanged);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.configLoaded);
         MessagesController.getGlobalMainSettings().edit().putLong("intro_crashed_time", 0).apply();
     }
 
+    /** True when the device itself is set to Chinese, independently of loaded language packs. */
+    private boolean isChineseSystemLocale() {
+        Locale defaultLocale = LocaleController.getInstance().getSystemDefaultLocale();
+        return defaultLocale != null && "zh".equalsIgnoreCase(defaultLocale.getLanguage());
+    }
+
+    /** Chinese exists only as a remote language pack (zh_hans / zh_hant); pick the matching one. */
+    private LocaleController.LocaleInfo findChineseLocaleInfo() {
+        LocaleController controller = LocaleController.getInstance();
+        Locale defaultLocale = controller.getSystemDefaultLocale();
+        String country = defaultLocale != null && defaultLocale.getCountry() != null ? defaultLocale.getCountry() : "";
+        boolean traditional = "TW".equalsIgnoreCase(country) || "HK".equalsIgnoreCase(country) || "MO".equalsIgnoreCase(country);
+        LocaleController.LocaleInfo info = controller.getLanguageFromDict(traditional ? "zh_hant" : "zh_hans");
+        if (info == null) {
+            info = controller.getLanguageFromDict(traditional ? "zh_hans" : "zh_hant");
+        }
+        return info;
+    }
+
     private void checkContinueText() {
+        LocaleController controller = LocaleController.getInstance();
         LocaleController.LocaleInfo englishInfo = null;
         LocaleController.LocaleInfo systemInfo = null;
-        LocaleController.LocaleInfo currentLocaleInfo = LocaleController.getInstance().getCurrentLocaleInfo();
+        LocaleController.LocaleInfo currentLocaleInfo = controller.getCurrentLocaleInfo();
         String systemLang = MessagesController.getInstance(currentAccount).suggestedLangCode;
-        if (systemLang == null || systemLang.equals("en") && LocaleController.getInstance().getSystemDefaultLocale().getLanguage() != null && !LocaleController.getInstance().getSystemDefaultLocale().getLanguage().equals("en")) {
-            systemLang = LocaleController.getInstance().getSystemDefaultLocale().getLanguage();
+        if (systemLang == null || systemLang.equals("en") && controller.getSystemDefaultLocale().getLanguage() != null && !controller.getSystemDefaultLocale().getLanguage().equals("en")) {
+            systemLang = controller.getSystemDefaultLocale().getLanguage();
             if (systemLang == null) {
                 systemLang = "en";
             }
@@ -491,8 +560,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
         String arg = systemLang.contains("-") ? systemLang.split("-")[0] : systemLang;
         String alias = LocaleController.getLocaleAlias(arg);
-        for (int a = 0; a < LocaleController.getInstance().languages.size(); a++) {
-            LocaleController.LocaleInfo info = LocaleController.getInstance().languages.get(a);
+        for (int a = 0; a < controller.languages.size(); a++) {
+            LocaleController.LocaleInfo info = controller.languages.get(a);
             if (info.shortName.equals("en")) {
                 englishInfo = info;
             }
@@ -503,8 +572,33 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 break;
             }
         }
-        if (englishInfo == null || systemInfo == null || englishInfo == systemInfo) {
+        boolean chineseSystem = isChineseSystemLocale();
+        if (systemInfo == null && chineseSystem) {
+            systemInfo = findChineseLocaleInfo();
+        }
+        if (systemInfo == null && chineseSystem) {
+            // The pack list is only reachable online. Show a built-in entry even before the VPN
+            // is up, so a fresh install can already ask for Chinese; the tap opens VPN settings
+            // and the choice is applied as soon as the language list arrives.
+            if (currentLocaleInfo == null || currentLocaleInfo.shortName == null || !currentLocaleInfo.shortName.startsWith("zh")) {
+                localeInfo = null;
+                switchLanguageTextView.setText(VpnUiText.get(ApplicationLoader.applicationContext, R.string.VpnSwitchToChinese));
+            }
             return;
+        }
+        if (englishInfo == null || systemInfo == null || englishInfo == systemInfo) {
+            boolean currentChinese = currentLocaleInfo != null && currentLocaleInfo.shortName != null && currentLocaleInfo.shortName.startsWith("zh");
+            if (!currentChinese) {
+                // Even on a non-Chinese device, keep Chinese one tap away: a loaded pack is
+                // applied directly, otherwise the tap takes the pending/VPN path above.
+                localeInfo = findChineseLocaleInfo();
+                switchLanguageTextView.setText(VpnUiText.get(ApplicationLoader.applicationContext, R.string.VpnSwitchToChinese));
+            }
+            return;
+        }
+        if (chineseSystem && switchLanguageTextView.getText().length() == 0) {
+            // Have an actionable label before the localized one comes back from the server.
+            switchLanguageTextView.setText(VpnUiText.get(ApplicationLoader.applicationContext, R.string.VpnSwitchToChinese));
         }
         TLRPC.TL_langpack_getStrings req = new TLRPC.TL_langpack_getStrings();
         if (systemInfo != currentLocaleInfo) {
@@ -538,9 +632,52 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.suggestedLangpack || id == NotificationCenter.configLoaded) {
+        if (id == NotificationCenter.proxySettingsChanged) {
+            // The tunnel may have just made Telegram reachable: retry the language list.
+            LocaleController.getInstance().loadRemoteLanguages(currentAccount);
             checkContinueText();
+            return;
         }
+        if (id == NotificationCenter.suggestedLangpack || id == NotificationCenter.configLoaded) {
+            if (id == NotificationCenter.configLoaded && isChineseSystemLocale() && findChineseLocaleInfo() == null) {
+                LocaleController.getInstance().loadRemoteLanguages(currentAccount);
+            }
+            checkContinueText();
+            if (pendingChineseSwitch && localeInfo != null) {
+                pendingChineseSwitch = false;
+                LocaleController.getInstance().applyLanguage(localeInfo, true, false, currentAccount);
+                return;
+            }
+            if (id == NotificationCenter.suggestedLangpack) {
+                // A Chinese device gets Chinese automatically as soon as the pack list loads
+                // (which now happens right after the auto-connected VPN comes up).
+                LocaleController.LocaleInfo current = LocaleController.getInstance().getCurrentLocaleInfo();
+                boolean currentChinese = current != null && current.shortName != null && current.shortName.startsWith("zh");
+                if (isChineseSystemLocale() && !currentChinese) {
+                    LocaleController.LocaleInfo chinese = findChineseLocaleInfo();
+                    if (chinese != null) {
+                        LocaleController.getInstance().applyLanguage(chinese, true, false, currentAccount);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Opens the VPN screen when, shortly after the user asked for Chinese, the language still
+     * could not be applied (e.g. the subscription could not be fetched). Does nothing when the
+     * switch already happened or the user navigated elsewhere in the meantime.
+     */
+    private void showVpnScreenIfStillPending() {
+        AndroidUtilities.runOnUIThread(() -> {
+            if (destroyed || !pendingChineseSwitch) {
+                return;
+            }
+            if (getParentLayout() == null || getParentLayout().getLastFragment() != this) {
+                return;
+            }
+            presentFragment(new VpnSettingsActivity());
+        }, 8000);
     }
 
     public IntroActivity setOnLogout() {
@@ -589,13 +726,13 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 }
             };
 
-            ThemeBind.textColor(headerTextView, Theme.key_windowBackgroundWhiteBlackText);
+            headerTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             headerTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 26);
             headerTextView.setTypeface(AndroidUtilities.bold());
             headerTextView.setGravity(Gravity.CENTER);
             frameLayout.addView(headerTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 18, 244, 18, 0));
 
-            ThemeBind.textColor(messageTextView, Theme.key_windowBackgroundWhiteBlackText);
+            messageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
             messageTextView.setLineSpacing(dpf2(2.33f), 1f);
             messageTextView.setGravity(Gravity.CENTER);
@@ -971,7 +1108,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         startMessagingButton.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(24), Color.TRANSPARENT, Theme.getColor(Theme.key_featuredStickers_addButtonPressed)));
         darkThemeDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_featuredStickers_addButton), PorterDuff.Mode.SRC_IN));
         bottomPages.invalidate();
-        glTexturesColor = Theme.getColor(Theme.key_windowBackgroundWhite);
         if (fromTheme) {
             if (eglThread != null) {
                 eglThread.postRunnable(()->{
@@ -992,96 +1128,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 messageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             }
         } else Intro.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-    }
-
-    private int glTexturesColor;
-    private final Runnable reloadGlTexturesRunnable = new Runnable() {
-        @Override
-        public void run() {
-            reloadGlTextures();
-        }
-    };
-
-    // last colors applied by onThemeColorsChanged(): avoids per-frame allocations
-    private int lastButtonColor1, lastButtonColor2, lastLogoColor, lastDarkThemeColor;
-
-    @Override
-    public void onThemeColorsChanged() {
-        try {
-            if (fragmentView == null) {
-                return;
-            }
-            final int buttonColor1 = getThemedColor(Theme.key_featuredStickers_addButton);
-            final int buttonColor2 = getThemedColor(Theme.key_featuredStickers_addButton2);
-            if (startMessagingButtonBackground != null && (buttonColor1 != lastButtonColor1 || buttonColor2 != lastButtonColor2)) {
-                lastButtonColor1 = buttonColor1;
-                lastButtonColor2 = buttonColor2;
-                startMessagingButtonBackground.setColors(new int[]{buttonColor1, buttonColor2});
-            }
-            final int logoColor = Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f);
-            if (logoDrawable != null && logoColor != lastLogoColor) {
-                lastLogoColor = logoColor;
-                logoDrawable.setColorFilter(logoColor, PorterDuff.Mode.MULTIPLY);
-            }
-            fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-            if (switchLanguageTextView != null) {
-                switchLanguageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
-            }
-            if (startMessagingButton != null) {
-                startMessagingButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
-                Theme.setSelectorDrawableColor(startMessagingButton.getBackground(), Theme.getColor(Theme.key_featuredStickers_addButtonPressed), true);
-            }
-            final int darkThemeColor = Theme.getColor(Theme.key_featuredStickers_addButton);
-            if (darkThemeDrawable != null && darkThemeColor != lastDarkThemeColor) {
-                lastDarkThemeColor = darkThemeColor;
-                darkThemeDrawable.setColorFilter(new PorterDuffColorFilter(darkThemeColor, PorterDuff.Mode.SRC_IN));
-            }
-            if (bottomPages != null) {
-                bottomPages.invalidate();
-            }
-            if (viewPager != null) {
-                for (int i = 0; i < viewPager.getChildCount(); i++) {
-                    View ch = viewPager.getChildAt(i);
-                    TextView headerTextView = ch.findViewWithTag(pagerHeaderTag);
-                    if (headerTextView != null) {
-                        headerTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-                    }
-                    TextView messageTextView = ch.findViewWithTag(pagerMessageTag);
-                    if (messageTextView != null) {
-                        messageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-                    }
-                }
-            }
-            if (eglThread != null && glTexturesColor != Theme.getColor(Theme.key_windowBackgroundWhite)) {
-                // textures are heavy: reload once the theme animation settled
-                AndroidUtilities.cancelRunOnUIThread(reloadGlTexturesRunnable);
-                AndroidUtilities.runOnUIThread(reloadGlTexturesRunnable, 100);
-            }
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
-    }
-
-    private void reloadGlTextures() {
-        try {
-            final int color = Theme.getColor(Theme.key_windowBackgroundWhite);
-            final EGLThread eglThread = this.eglThread;
-            if (eglThread == null || fragmentView == null || glTexturesColor == color) {
-                return;
-            }
-            glTexturesColor = color;
-            eglThread.postRunnable(() -> {
-                eglThread.loadTexture(R.drawable.intro_powerful_mask, 17, color, true);
-                eglThread.updatePowerfulTextures();
-
-                eglThread.loadTexture(eglThread.telegramMaskProvider, 23, true);
-                eglThread.updateTelegramTextures();
-
-                Intro.setBackgroundColor(color);
-            });
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
     }
 
     @Override

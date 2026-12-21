@@ -97,3 +97,7 @@
 # Use -keep to explicitly keep any other classes shrinking would remove
 #-dontoptimize
 #-dontobfuscate
+
+# VPN TG: proxy core and UI are reached from native/JNI callbacks and notifications.
+-keep class org.telegram.ui.vpn.** { *; }
+-keep class com.telegram.vpncore.** { *; }

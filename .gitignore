@@ -1,3 +1,10 @@
+# Dev docs / signing material — never commit
+docs/
+DEVELOPMENT.md
+*.keystore
+*.keystore.*
+keystore.properties
+.kotlin/
 .idea/
 .gradle/
 build/

@@ -22,19 +22,31 @@ dependencies {
 }
 
 android {
+    // vpn-core ships xray as libxray.so and runs it as a program, so it must exist as a real file
+    // in nativeLibraryDir (APKs/AABs on API 23+ otherwise map native libs straight from the
+    // archive) and must keep its symbols (stripping a Go binary gains nothing).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += '**/libxray.so'
+        }
+    }
+
     compileSdk 36
     buildToolsVersion '36.0.0'
 
     defaultConfig.applicationId = APP_PACKAGE
 
 
-    lint {
-        disable += ['MissingTranslation', 'ExtraTranslation', 'BlockedPrivateApi']
+    lintOptions {
+        disable 'MissingTranslation'
+        disable 'ExtraTranslation'
+        disable 'BlockedPrivateApi'
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
 
         coreLibraryDesugaringEnabled true
     }
@@ -60,7 +72,7 @@ android {
         }
     }
 
-    packaging {
+    packagingOptions {
         jniLibs {
             useLegacyPackaging = true
         }
@@ -115,12 +127,15 @@ android {
         manifest.srcFile '../TMessagesProj/config/release/AndroidManifest.xml'
     }
 
-    flavorDimensions = ["minApi"]
+    flavorDimensions "minApi"
 
     productFlavors {
         bundleAfat {
             ndk {
                 abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+            }
+            ext {
+                abiVersionCode = 1
             }
             buildConfigField "boolean", "BUNDLE", "true"
         }
@@ -137,15 +152,32 @@ android {
             sourceSets.standalone {
                 manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
             }
+            ext {
+                abiVersionCode = 9
+            }
             buildConfigField "boolean", "BUNDLE", "false"
         }
     }
 
     defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE)
 
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            outputFileName = "app.apk"
+            output.versionCodeOverride = defaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode
+        }
+    }
+
+    variantFilter { variant ->
+        def names = variant.flavors*.name
+        if (variant.buildType.name != "release" && !names.contains("afat")) {
+            setIgnore(true)
+        }
+    }
+
     defaultConfig {
-        minSdk 23
-        targetSdk 36
+        minSdkVersion 23
+        targetSdkVersion 36
         versionName APP_VERSION_NAME
         ndkVersion "27.2.12479018"
 
@@ -157,7 +189,7 @@ android {
             cmake {
                 version '3.22.1'
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-23' // , '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
-                targets 'tmessages.49', 'twidget'
+                targets 'tmessages.49'
             }
         }
     }
@@ -167,14 +199,9 @@ android {
     }
     namespace 'org.telegram.messenger.regular'
 
-    lint {
-        checkReleaseBuilds = false
+    lintOptions {
+        checkReleaseBuilds false
     }
-}
-
-// Version code digit by flavor and the variant filter are in TelegramBuildAppPlugin.
-telegramApp {
-    apkName = "app.apk"
 }
 
 apply plugin: 'com.google.gms.google-services'

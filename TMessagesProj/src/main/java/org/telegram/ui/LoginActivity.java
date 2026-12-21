@@ -163,6 +163,7 @@ import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
+import org.telegram.ui.vpn.VpnSettingsActivity;
 import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedPhoneNumberEditText;
@@ -340,7 +341,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     private Dialog permissionsShowDialog;
     private ArrayList<String> permissionsItems = new ArrayList<>();
     private ArrayList<String> permissionsShowItems = new ArrayList<>();
-    private boolean checkPermissions = true;
+    private boolean checkPermissions = false;
     private boolean checkShowPermissions = true;
     private boolean newAccount;
     private boolean syncContacts = true;
@@ -796,11 +797,24 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         proxyButtonView = new ImageView(context);
         proxyButtonView.setImageDrawable(proxyDrawable = new ProxyDrawable(context));
-        proxyButtonView.setOnClickListener(v -> presentFragment(new ProxyListActivity()));
+        proxyButtonView.setOnClickListener(v -> presentFragment(new VpnSettingsActivity()));
         proxyButtonView.setAlpha(0f);
         proxyButtonView.setVisibility(View.GONE);
         sizeNotifierFrameLayout.addView(proxyButtonView, LayoutHelper.createFrame(32, 32, Gravity.RIGHT | Gravity.TOP, 16, 16, 16, 16));
         updateProxyButton(false, true);
+
+        // VPN entry available before login: the phone number screen must not require an account
+        // to open the tunnel (and through it reach Telegram).
+        TextView vpnEntryView = new TextView(context);
+        vpnEntryView.setText("VPN");
+        vpnEntryView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        vpnEntryView.setTypeface(Typeface.DEFAULT_BOLD);
+        vpnEntryView.setGravity(Gravity.CENTER);
+        vpnEntryView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
+        vpnEntryView.setPadding(AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8), 0);
+        vpnEntryView.setContentDescription("VPN");
+        vpnEntryView.setOnClickListener(v -> presentFragment(new VpnSettingsActivity()));
+        sizeNotifierFrameLayout.addView(vpnEntryView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 32, Gravity.LEFT | Gravity.TOP, 56, 16, 0, 0));
 
         radialProgressView = new RadialProgressView(context);
         radialProgressView.setSize(AndroidUtilities.dp(20));
@@ -1542,7 +1556,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         if (needFloatingButton) {
             if (page == VIEW_PHONE_INPUT) {
-                checkPermissions = true;
+                checkPermissions = false;
                 checkShowPermissions = true;
             }
             currentDoneType = DONE_TYPE_ACTION;
