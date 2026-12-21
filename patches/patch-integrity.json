@@ -1,0 +1,141 @@
+{
+  "comment": "VPN TG patch-layer integrity manifest. Consumed by scripts/verify-patches.py in the upstream-sync workflow: after a rebase (and on every nightly run) every required file must exist, every marker must be present, and no forbidden string may appear. Add a check here whenever a new patch lands, so a future upstream upgrade that silently drops it stops the push instead of shipping a broken APK.",
+  "required_files": [
+    ".github/workflows/build-release.yml",
+    ".github/workflows/upstream-sync.yml",
+    "scripts/sync-upstream.sh",
+    "scripts/verify-patches.py",
+    "patches/tgcalls-socks5.patch",
+    "vpn-default-subscription.json",
+    "vpn-core/build.gradle",
+    "vpn-core/libs/libbox.aar",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnAutoConnect.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnConfigRepository.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnFilterRepository.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnProxyManager.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnSubscription.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnSubscriptionRepository.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/DefaultSubscriptionManifest.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/SubscriptionUpdater.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/SingBoxConfigGenerator.kt",
+    "patches/patch-integrity.json",
+    "TMessagesProj/src/main/java/org/telegram/messenger/VpnOutgoingKeeper.java",
+    "TMessagesProj/src/main/java/org/telegram/ui/AboutAppActivity.java",
+    "TMessagesProj/src/main/java/org/telegram/ui/vpn/TelegramProxyBridge.kt",
+    "TMessagesProj/src/main/java/org/telegram/ui/vpn/VpnSettingsActivity.kt",
+    "TMessagesProj/src/main/java/org/telegram/ui/vpn/VpnUiText.kt",
+    "TMessagesProj/src/main/res/drawable/ic_header_update.xml",
+    "TMessagesProj/src/main/res/values-zh/strings.xml",
+    "TMessagesProj_AppStandalone/src/main/java/org/telegram/messenger/GithubUpdaterController.java",
+    "TMessagesProj_AppStandalone/src/main/java/org/telegram/messenger/UpdateCheckJobService.java",
+    "TMessagesProj_AppStandalone/src/main/java/org/telegram/messenger/UpdateDownloadService.java"
+  ],
+  "markers": {
+    "gradle.properties": ["APP_PACKAGE=io.github.muzi2333.vpntg"],
+    "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java": [
+      "public static int APP_ID = BuildConfig.TG_APP_ID;",
+      "BuildConfig.TG_APP_HASH"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java": [
+      "SettingCell.Factory.of(100",
+      "presentFragment(new org.telegram.ui.vpn.VpnSettingsActivity())"
+    ],
+    "TMessagesProj/build.gradle": [
+      "apply plugin: 'kotlin-android'",
+      "JvmTarget.JVM_17",
+      "buildConfigField \"int\", \"TG_APP_ID\"",
+      "implementation project(':vpn-core')",
+      "task applyVpnTgNativePatches"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/messenger/ApplicationLoader.java": [
+      "applyForcedDefaultsOnce()",
+      "com.telegram.vpncore.SubscriptionUpdater.INSTANCE.refreshStaleAsync",
+      "com.telegram.vpncore.VpnAutoConnect.INSTANCE.connectOnLaunch",
+      "TelegramProxyBridge.INSTANCE.enableProxy"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/IntroActivity.java": [
+      "VpnAutoConnect.INSTANCE.connectOnLaunch",
+      "VpnAutoConnect.INSTANCE.connectNow"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/LoginActivity.java": [
+      "presentFragment(new VpnSettingsActivity())"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java": [
+      "VpnProxyManager.Companion.getInstance"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/DataSettingsActivity.java": [
+      "presentFragment(new org.telegram.ui.vpn.VpnSettingsActivity())"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java": [
+      "NotificationCenter.appUpdateAvailable"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/AboutAppActivity.java": [
+      "https://github.com/Muzi2333/VPN-TG/releases"
+    ],
+    "TMessagesProj_AppStandalone/src/main/java/org/telegram/messenger/GithubUpdaterController.java": [
+      "https://api.github.com/repos/Muzi2333/VPN-TG/releases/latest"
+    ],
+    "TMessagesProj/config/release/AndroidManifest_standalone.xml": [
+      "org.telegram.messenger.UpdateDownloadService"
+    ],
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnSubscription.kt": [
+      "val whitelist: List<String>",
+      "val blacklist: List<String>"
+    ],
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnFilterRepository.kt": [
+      "fun passes(",
+      "fun filter(configs: List<VpnConfig>)",
+      "subscriptionRepository.getAll()"
+    ],
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnSubscriptionRepository.kt": [
+      "fun applyRemoteDefault(",
+      "DEFAULT_SUBSCRIPTION_BLACKLIST",
+      "put(\"blacklist\""
+    ],
+    "vpn-core/src/main/java/com/telegram/vpncore/DefaultSubscriptionManifest.kt": [
+      "vpn-default-subscription.json",
+      "keywordArray("
+    ],
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnAutoConnect.kt": [
+      "VpnFilterRepository(app)"
+    ],
+    "vpn-core/src/main/java/com/telegram/vpncore/SubscriptionUpdater.kt": [
+      "DefaultSubscriptionManifest.sync"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/vpn/VpnSettingsActivity.kt": [
+      "val meta = LinearLayout(ctx).apply {",
+      "VpnFilterWhitelistHint",
+      "VpnFilterBlacklistHint",
+      "VpnDefaultListsNote",
+      "updateDefaultSubscriptionLists",
+      "showEditSubscriptionDialog(context, sub)"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/vpn/VpnUiText.kt": [
+      "VpnDefaultListsNote",
+      "VpnAutoConnectingForChinese"
+    ],
+    "TMessagesProj/src/main/res/values/strings.xml": [
+      "VpnDefaultListsNote",
+      "VpnFilterWhitelistHint",
+      "VpnSettings"
+    ],
+    "vpn-default-subscription.json": [
+      "\"whitelist\"",
+      "\"blacklist\""
+    ]
+  },
+  "forbidden": {
+    "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java": [
+      "APP_ID = 4;"
+    ],
+    "TMessagesProj/src/main/java/org/telegram/ui/vpn/VpnSettingsActivity.kt": [
+      "SECTION: KEYWORD FILTER",
+      "rebuildFilterUi",
+      "filterRepository.setWhitelist"
+    ],
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnFilterRepository.kt": [
+      "PREFS_FILE = \"vpn_filter\"",
+      "fun setBlacklist("
+    ]
+  }
+}

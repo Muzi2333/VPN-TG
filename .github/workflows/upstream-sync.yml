@@ -1,9 +1,11 @@
 name: Upstream sync
 
 # Checks TelegramMessenger/Telegram-Android for a newer version and rebases the VPN TG
-# patch layer onto a fresh upstream snapshot. Clean rebase -> force-pushes upstream-base
-# and main (and can dispatch the release build). Conflicts -> opens an issue with details
-# and leaves main untouched.
+# patch layer onto a fresh upstream snapshot. Every run also verifies the patch layer
+# (scripts/verify-patches.py + patches/patch-integrity.json) so a patch lost while
+# resolving conflicts can never be pushed or released. Clean rebase + intact patches ->
+# force-pushes upstream-base and main (and can dispatch the release build). Conflicts or
+# lost patches -> opens an issue with details and leaves main untouched.
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -40,8 +42,25 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      # Nightly guard: even when upstream has no new version, a broken main must be
+      # reported instead of quietly shipping the next release from a damaged patch layer.
+      - name: Verify current patch layer
+        id: baseline
+        run: |
+          set +e
+          python3 scripts/verify-patches.py --report sync-patch-check.md 2>&1 | tee patch-check.log
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "patch_check=failed" >> "$GITHUB_OUTPUT"
+            echo "::error::VPN TG patch layer is incomplete on main; see sync-patch-check.md"
+          else
+            echo "patch_check=ok" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Sync with upstream
         id: sync
+        if: steps.baseline.outputs.patch_check == 'ok'
         env:
           GH_TOKEN: ${{ secrets.SYNC_PAT || github.token }}
         run: |
@@ -55,8 +74,10 @@ jobs:
           code=${PIPESTATUS[0]}
           set -e
           echo "exit_code=$code"
-          # Exit code 3 = rebase conflicts; the report is written to sync-conflicts.md.
-          if [ "$code" -ne 0 ] && [ "$code" -ne 3 ]; then
+          # Exit code 3 = rebase conflicts (sync-conflicts.md),
+          # exit code 4 = patch-integrity check failed (sync-patch-check.md).
+          # Both leave main untouched and are reported as issues below.
+          if [ "$code" -ne 0 ] && [ "$code" -ne 3 ] && [ "$code" -ne 4 ]; then
             exit "$code"
           fi
 
@@ -74,6 +95,26 @@ jobs:
           else
             gh issue create --title "$title" --body-file sync-conflicts.md
           fi
+
+      - name: Open issue for lost VPN TG patches
+        if: steps.baseline.outputs.patch_check == 'failed' || steps.sync.outputs.patch_check == 'failed'
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT || github.token }}
+          NEW_VERSION: ${{ steps.sync.outputs.new_version }}
+        run: |
+          title="VPN TG patch layer is incomplete (lost patches)"
+          existing=$(gh issue list --state open --search "${title} in:title" --json number -q '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file sync-patch-check.md
+          else
+            gh issue create --title "$title" --body-file sync-patch-check.md
+          fi
+
+      - name: Fail when patches are missing
+        if: steps.baseline.outputs.patch_check == 'failed' || steps.sync.outputs.patch_check == 'failed'
+        run: |
+          echo "::error::Refusing to continue with an incomplete VPN TG patch layer."
+          exit 1
 
       - name: Trigger release build for the new upstream version
         if: steps.sync.outputs.pushed == 'true' && steps.sync.outputs.conflict != 'true' && env.HAS_PAT == 'true'

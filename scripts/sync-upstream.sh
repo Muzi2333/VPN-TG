@@ -12,9 +12,14 @@
 #   1. Reads APP_VERSION_NAME / APP_VERSION_CODE from upstream's default branch.
 #   2. If newer than ours, creates a fresh pristine snapshot commit (orphan, like upstream-base).
 #   3. Rebases the patch commits (upstream-base..main) onto that snapshot.
-#   4. With --push: force-pushes the new upstream-base and main (and the sync branch) when the
-#      rebase was clean. On conflicts nothing is pushed; a conflict report is written to
-#      sync-conflicts.md and the script exits with code 3.
+#   4. Verifies the patch layer (scripts/verify-patches.py + patches/patch-integrity.json)
+#      on the rebased tree. A clean rebase is not enough: a patch lost while resolving
+#      conflicts manually (e.g. BuildVars credentials or the SettingsActivity VPN button)
+#      produces no git conflict. On failure nothing is pushed; a report is written to
+#      sync-patch-check.md and the script exits with code 4.
+#   5. With --push: force-pushes the new upstream-base and main (and the sync branch) when the
+#      rebase and the integrity check were clean. On conflicts nothing is pushed; a conflict
+#      report is written to sync-conflicts.md and the script exits with code 3.
 #
 # Environment:
 #   GH_TOKEN / GITHUB_TOKEN  optional GitHub token for API calls and git push auth.
@@ -84,6 +89,7 @@ fi
 
 SYNC_BRANCH="sync/upstream-$NEW_VERSION"
 CONFLICT_FILE="sync-conflicts.md"
+CHECK_FILE="sync-patch-check.md"
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
@@ -115,6 +121,30 @@ resolve_ref() {
 OLD_BASE=$(resolve_ref "$BASE_REF") || { say "Base ref '$BASE_REF' not found (expected branch '$BASE_REF' on origin)"; exit 1; }
 BRANCH_REV=$(resolve_ref "$BRANCH") || { say "Branch '$BRANCH' not found"; exit 1; }
 say "Current base $BASE_REF = $OLD_BASE (main = $BRANCH_REV)"
+
+# The whole rebase depends on upstream-base being the pristine snapshot that main was
+# built on. If the two drifted apart, replaying OLD_BASE..main would silently produce
+# nonsense; stop with a report instead of pushing a broken baseline.
+if ! git merge-base --is-ancestor "$OLD_BASE" "$BRANCH_REV"; then
+  {
+    echo "# VPN TG patch-layer integrity check failed"
+    echo
+    echo "\`$BASE_REF\` ($OLD_BASE) is **not an ancestor** of \`$BRANCH\` ($BRANCH_REV),"
+    echo "so the patch layer cannot be rebased. **Nothing was pushed.**"
+    echo
+    echo "- Upstream version: **$NEW_VERSION** (APP_VERSION_CODE $NEW_CODE)"
+    echo "- Expected base: \`$OLD_BASE\`"
+    echo
+    echo "Point \`$BASE_REF\` at the pristine upstream snapshot commit that \`$BRANCH\`"
+    echo "was built on (or rebuild \`$BRANCH\` from that snapshot), then re-run the workflow."
+  } > "$CHECK_FILE"
+  say "ERROR: base '$BASE_REF' is not an ancestor of '$BRANCH' (report: $CHECK_FILE)"
+  set_out "status" "base-mismatch"
+  set_out "conflict" "false"
+  set_out "pushed" "false"
+  set_out "patch_check" "failed"
+  exit 4
+fi
 
 git checkout -q --orphan "upstream-new-base-$$"
 git rm -rq --cached . >/dev/null 2>&1 || true
@@ -205,13 +235,51 @@ say "Rebase finished cleanly."
 set_out "status" "rebased"
 set_out "conflict" "false"
 
+# ── 4. Verify that no VPN TG patch was silently dropped ──────────────────────────────────
+rm -f "$CHECK_FILE"
+if [ ! -f scripts/verify-patches.py ]; then
+  {
+    echo "# VPN TG patch-layer integrity check failed"
+    echo
+    echo "\`scripts/verify-patches.py\` is missing from the rebased tree — the integrity"
+    echo "check itself was dropped. **Nothing was pushed.**"
+    echo
+    echo "- Upstream version: **$NEW_VERSION** (APP_VERSION_CODE $NEW_CODE)"
+    echo "- Sync branch: \`$SYNC_BRANCH\`"
+    echo
+    echo "See \`patches/patch-integrity.json\` for the expected patch markers."
+  } > "$CHECK_FILE"
+  PATCH_OK=0
+elif python3 scripts/verify-patches.py --report "$CHECK_FILE"; then
+  PATCH_OK=1
+else
+  {
+    echo
+    echo "---"
+    echo
+    echo "Rebase context: upstream **$NEW_VERSION** ($NEW_CODE), previous base \`$OLD_BASE\`,"
+    echo "sync branch \`$SYNC_BRANCH\`. No branch was pushed."
+  } >> "$CHECK_FILE"
+  PATCH_OK=0
+fi
+if [ "$PATCH_OK" != "1" ]; then
+  say "Patch-integrity check failed — nothing pushed, report written to $CHECK_FILE"
+  set_out "status" "patch-check-failed"
+  set_out "pushed" "false"
+  set_out "patch_check" "failed"
+  set_out "sync_branch" "$SYNC_BRANCH"
+  exit 4
+fi
+set_out "patch_check" "ok"
+say "Patch layer verified intact."
+
 if [ "$PUSH" != "1" ]; then
   say "Dry run (no --push): leaving '$SYNC_BRANCH' local. Push with --push to update $BASE_REF and $BRANCH."
   set_out "pushed" "false"
   exit 0
 fi
 
-# ── 4. Publish the new base + rebased main atomically ──────────────────────────────────────
+# ── 5. Publish the new base + rebased main atomically ──────────────────────────────────────
 say "Pushing $BASE_REF and $BRANCH (force, patch-layer rebase) ..."
 git push --force --atomic origin \
   "$NEW_BASE:refs/heads/$BASE_REF" \
