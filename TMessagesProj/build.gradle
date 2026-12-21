@@ -111,13 +111,11 @@ dependencies {
         exclude group: 'ru.noties', module: 'jlatexmath-android'
     }
 
-    // Built from TMessagesProj_Modules/media (included build, see settings.gradle).
-    def media3Version = '1.11.1'
-    api "androidx.media3:media3-exoplayer:$media3Version"
-    api "androidx.media3:media3-exoplayer-dash:$media3Version"
-    api "androidx.media3:media3-exoplayer-hls:$media3Version"
-    api "androidx.media3:media3-decoder-ffmpeg:$media3Version"
-    api "androidx.media3:media3-session:$media3Version"
+    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer")
+    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer-dash")
+    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer-hls")
+    api project(":TMessagesProj_Modules:media3:media-lib-decoder-ffmpeg")
+    api project(":TMessagesProj_Modules:media3:media-lib-session")
     api project(':TMessagesProj_Modules:jlatexmath')
     api project(':TMessagesProj_Modules:webrtc')
 
