@@ -3,6 +3,7 @@ docs/
 DEVELOPMENT.md
 *.keystore
 *.keystore.*
+keystore.properties
 .kotlin/
 .idea/
 .gradle/

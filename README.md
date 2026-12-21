@@ -72,6 +72,7 @@
 
 所需配置（GitHub 仓库 Settings → Secrets and variables → Actions）：
 - `TG_APP_ID` / `TG_APP_HASH`：Telegram API 凭据（<https://my.telegram.org>），本地构建写入 `local.properties`，CI 通过 secrets 注入，不入库。
+- 正式分发时再加签名相关 4 个 secret：`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`（见下文「签名与正式分发」；不配则使用公开测试签名）。
 - `SYNC_PAT`（可选）：细粒度 PAT（Contents: Read and write、Issues: Read and write、Actions: Read and write），用于让自动同步的推送能够触发后续构建，以及自动开 Issue。不配置时使用默认 `GITHUB_TOKEN`：仍能推送 `main` 和开 Issue，但由它触发的推送不会自动唤起 build workflow，需要手动运行构建。
 
 > 注意：GitHub 默认的 `GITHUB_TOKEN` 不能推送修改 `.github/workflows/**` 的提交；如果上游同步导致 workflow 文件变动，请配置 `SYNC_PAT`。本仓库的 `.github/workflows` 由维护者维护，一般不会被上游改动。
@@ -135,12 +136,40 @@ APP_HASH=<你的 Telegram API Hash>
 说明：
 - 构建前 Gradle 任务 `applyVpnTgNativePatches` 会对 `TMessagesProj/jni/tgcalls` 幂等应用 `patches/tgcalls-socks5.patch`（需要子模块的 `.git`，正常 `submodule update` 后即有）。
 - `vpn-core` 的 `prepareXray` 任务会从 Xray-core 官方 Release 下载 v26.11.9 并按 SHA-256 校验，缓存在 `~/.gradle/vpntg-xray/`；不随仓库提交。
-- 采用上游仓库自带的测试签名 keystore（`TMessagesProj/config/release.keystore`，密码见 `gradle.properties` 默认值）。若你要正式分发，请替换为自己的 keystore 并同步更新 secrets / 本地配置——注意应用内更新的签名校验要求新旧 APK 使用同一签名证书。
+- 默认使用上游仓库自带的公开测试签名 keystore（`TMessagesProj/config/release.keystore`，别名 `androidkey`、密码 `android`），仅适合本地测试。正式分发请换成自己的 keystore，详见下一节。
+
+### 签名与正式分发（换成自己的 keystore）
+
+应用内更新会校验「下载的 APK 签名证书」与「已安装应用的签名证书」完全一致，否则拒绝安装。所以**第一次对外发布就必须用你自己的 keystore，并且以后所有版本（本地构建和 CI 发布）都用同一份 keystore**。
+
+1. 生成自己的 keystore（放在仓库目录之外，例如 `C://Users//<你>//keys//vpntg-release.keystore`）：
+   ```bash
+   keytool -genkeypair -v -keystore vpntg-release.keystore -alias vpntg \
+     -keyalg RSA -keysize 2048 -validity 36500
+   ```
+   按提示设置密码与证书信息。**请把 keystore 文件和密码多处备份**——丢失后无法给已安装用户推送可覆盖安装的更新。
+2. 本地构建：在仓库根目录创建 `keystore.properties`（已被 `.gitignore` 忽略）：
+   ```properties
+   VPNTG_KEYSTORE_FILE=C:/Users/<你>/keys/vpntg-release.keystore
+   VPNTG_KEYSTORE_PASSWORD=<store 密码>
+   VPNTG_KEY_ALIAS=vpntg
+   VPNTG_KEY_PASSWORD=<key 密码，通常与 store 密码相同>
+   ```
+   （也可以用环境变量 `ORG_GRADLE_PROJECT_VPNTG_KEYSTORE_FILE` 等，或写进 `~/.gradle/gradle.properties`。不配置这些时回退到公开测试 keystore。）
+3. CI 发布：把 keystore 转成 Base64 存进 secret：
+   ```bash
+   base64 -w0 vpntg-release.keystore > vpntg-release.keystore.b64
+   ```
+   在 GitHub 仓库 Settings → Secrets and variables → Actions 新建：
+   - `RELEASE_KEYSTORE_BASE64`：`vpntg-release.keystore.b64` 的全部内容（一行）
+   - `RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`
+   workflow 的 `Configure release signing` 步骤会解码到 runner 临时目录并通过 `ORG_GRADLE_PROJECT_*` 交给 Gradle；未配置该 secret 时会打警告并用测试签名构建。
+4. 换签名后需要卸载之前用测试签名安装的旧版，再装新签名的版本。
 
 ### GitHub Actions 自动发布：`.github/workflows/build-release.yml`
 - 触发：推送 `v*` 标签，或手动 `workflow_dispatch`。
 - 流程：拉取 submodule → 安装 SDK/NDK/CMake → 构建 `afat` 与 `afat32` 两个 standalone 变体 → 重命名为更新器约定的资产名 → 创建/更新 GitHub Release（`v<APP_VERSION_NAME>`）并上传两个 APK。
-- 需要 secrets：`TG_APP_ID`、`TG_APP_HASH`。
+- 需要 secrets：`TG_APP_ID`、`TG_APP_HASH`；正式发布还需签名 4 件套（`RELEASE_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`）。
 - 若推送的 tag 名不是 `v<APP_VERSION_NAME>`，Release 仍以 workflow 计算出的 `v<APP_VERSION_NAME>` 为 tag。
 
 ## 5. 默认订阅清单维护

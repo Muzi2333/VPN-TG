@@ -23,6 +23,37 @@ dependencies {
     implementation files('../TMessagesProj/libs/libgsaverification-client.aar')
 }
 
+// Release signing. Unless told otherwise the build is signed with the public Telegram test
+// keystore that upstream commits (alias "androidkey", password "android") — fine for local
+// testing, not for distribution. For production, create your own keystore and point the build
+// at it through <repo root>/keystore.properties (git-ignored), ~/.gradle/gradle.properties or
+// ORG_GRADLE_PROJECT_* environment variables, using these keys:
+//   VPNTG_KEYSTORE_FILE=/absolute/path/to/vpntg-release.keystore
+//   VPNTG_KEYSTORE_PASSWORD=...
+//   VPNTG_KEY_ALIAS=...
+//   VPNTG_KEY_PASSWORD=...
+// Keep the same keystore for every release: the in-app updater only installs an APK whose
+// signing certificate matches the installed app.
+def vpntgSigningProps = new Properties()
+def vpntgSigningPropsFile = rootProject.file("keystore.properties")
+if (vpntgSigningPropsFile.exists()) {
+    vpntgSigningPropsFile.withInputStream { vpntgSigningProps.load(it) }
+}
+def vpntgSigning = { String key, String fallback ->
+    def value = vpntgSigningProps.getProperty(key)
+    if (value == null) {
+        value = project.findProperty(key)
+    }
+    return (value != null && value.toString().trim().length() > 0) ? value.toString().trim() : fallback
+}
+def vpntgKeystoreValue = vpntgSigning("VPNTG_KEYSTORE_FILE", null)
+def vpntgKeystoreFile = vpntgKeystoreValue != null
+        ? (new File(vpntgKeystoreValue).isAbsolute() ? new File(vpntgKeystoreValue) : rootProject.file(vpntgKeystoreValue))
+        : rootProject.file("TMessagesProj/config/release.keystore")
+def vpntgStorePassword = vpntgSigning("VPNTG_KEYSTORE_PASSWORD", RELEASE_STORE_PASSWORD)
+def vpntgKeyAlias = vpntgSigning("VPNTG_KEY_ALIAS", RELEASE_KEY_ALIAS)
+def vpntgKeyPassword = vpntgSigning("VPNTG_KEY_PASSWORD", RELEASE_KEY_PASSWORD)
+
 android {
     // vpn-core ships xray as libxray.so and runs it as a program, so it must exist as a real file
     // in nativeLibraryDir (APKs/AABs on API 23+ otherwise map native libs straight from the
@@ -67,10 +98,10 @@ android {
         }
 
         release {
-            storeFile file("../TMessagesProj/config/release.keystore")
-            storePassword RELEASE_STORE_PASSWORD
-            keyAlias RELEASE_KEY_ALIAS
-            keyPassword RELEASE_KEY_PASSWORD
+            storeFile vpntgKeystoreFile
+            storePassword vpntgStorePassword
+            keyAlias vpntgKeyAlias
+            keyPassword vpntgKeyPassword
         }
     }
 
