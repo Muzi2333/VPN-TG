@@ -49,11 +49,12 @@ jobs:
 
       - name: Write local.properties (Telegram API credentials)
         env:
-          TG_APP_ID: ${{ secrets.TG_APP_ID }}
-          TG_APP_HASH: ${{ secrets.TG_APP_HASH }}
+          # Accept both spellings: TG_APP_* (documented) and TG_API_* (used in some setups).
+          TG_APP_ID: ${{ secrets.TG_APP_ID || secrets.TG_API_ID }}
+          TG_APP_HASH: ${{ secrets.TG_APP_HASH || secrets.TG_API_HASH }}
         run: |
           if [ -z "$TG_APP_ID" ] || [ -z "$TG_APP_HASH" ]; then
-            echo "::error::Missing repository secrets TG_APP_ID / TG_APP_HASH. Add them in Settings > Secrets and variables > Actions (from https://my.telegram.org)."
+            echo "::error::Missing repository secrets TG_APP_ID (or TG_API_ID) / TG_APP_HASH (or TG_API_HASH). Add them in Settings > Secrets and variables > Actions (from https://my.telegram.org)."
             exit 1
           fi
           {
