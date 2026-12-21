@@ -24,6 +24,16 @@ dependencies {
 }
 
 android {
+    // vpn-core ships xray as libxray.so and runs it as a program, so it must exist as a real file
+    // in nativeLibraryDir (APKs/AABs on API 23+ otherwise map native libs straight from the
+    // archive) and must keep its symbols (stripping a Go binary gains nothing).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += '**/libxray.so'
+        }
+    }
+
     compileSdkVersion 36
     buildToolsVersion '36.0.0'
 
@@ -75,7 +85,6 @@ android {
             debuggable true
             jniDebuggable true
             signingConfig signingConfigs.debug
-            applicationIdSuffix ".web"
             minifyEnabled false
             multiDexEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../TMessagesProj/proguard-rules.pro'
@@ -86,7 +95,6 @@ android {
             debuggable false
             jniDebuggable false
             signingConfig signingConfigs.release
-            applicationIdSuffix ".web"
             minifyEnabled true
             shrinkResources true
             multiDexEnabled true
@@ -107,10 +115,23 @@ android {
     productFlavors {
         afat {
             ndk {
-                abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+                abiFilters "arm64-v8a"
             }
             ext {
                 abiVersionCode = 9
+            }
+            sourceSets.standalone {
+                manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
+            }
+        }
+        // 32-bit ARM for older phones. Keep abiVersionCode below afat's so a
+        // 64-bit device that somehow has this build installed upgrades to arm64.
+        afat32 {
+            ndk {
+                abiFilters "armeabi-v7a"
+            }
+            ext {
+                abiVersionCode = 7
             }
             sourceSets.standalone {
                 manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
@@ -129,7 +150,7 @@ android {
 
     variantFilter { variant ->
         def names = variant.flavors*.name
-        if (variant.buildType.name != "release" && !names.contains("afat")) {
+        if (variant.buildType.name != "release" && !names.any { it.startsWith("afat") }) {
             setIgnore(true)
         }
     }

@@ -4,6 +4,7 @@ include ':TMessagesProj_AppHuawei'
 include ':TMessagesProj_AppHockeyApp'
 include ':TMessagesProj_AppStandalone'
 include ':TMessagesProj_AppTests'
+include ':vpn-core'
 include ':jlatexmath'
 project(':jlatexmath').projectDir = file('TMessagesProj/lib/jlatexmath/jlatexmath')
 
@@ -15,4 +16,6 @@ dependencyResolutionManagement {
 }
 
 gradle.ext.androidxMediaModulePrefix = 'TMessagesProj_Modules:media3:media-'
+// VPN TG's media3 fork (submodule TMessagesProj_Modules/media) carries custom APIs used by
+// VideoPlayer/MediaController/ConnectionsManager; official Maven media3 does not compile.
 apply from: file("TMessagesProj_Modules/media/core_settings.gradle")
