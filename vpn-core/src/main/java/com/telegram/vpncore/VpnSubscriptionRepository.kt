@@ -33,6 +33,9 @@ class VpnSubscriptionRepository(context: Context) {
         /** Compiled-in fallback, used until a manifest has been fetched and whenever it fails. */
         const val DEFAULT_SUBSCRIPTION_NAME = "赔钱机场"
         const val DEFAULT_SUBSCRIPTION_URL = "https://dasho.pqjc.site/api/v1/pq/cdc9b46f88518bb07d25b2847db94d80"
+        /** Compiled-in fallback for a fresh install; the GitHub manifest overwrites it on sync. */
+        val DEFAULT_SUBSCRIPTION_WHITELIST: List<String> = emptyList()
+        val DEFAULT_SUBSCRIPTION_BLACKLIST: List<String> = listOf("三网推荐", "避免晚高峰", "AWS", "高速专线")
 
         private val lock = Any()
     }
@@ -104,6 +107,17 @@ class VpnSubscriptionRepository(context: Context) {
                         o.put("url", cachedDefaultUrl())
                         changed = true
                     }
+                    // Subscriptions saved by older versions had no keyword lists at all.
+                    // Seed them once so the built-in fallback works before the first
+                    // successful manifest sync (and when GitHub is unreachable).
+                    if (!o.has("whitelist")) {
+                        o.put("whitelist", JSONArray(DEFAULT_SUBSCRIPTION_WHITELIST))
+                        changed = true
+                    }
+                    if (!o.has("blacklist")) {
+                        o.put("blacklist", JSONArray(DEFAULT_SUBSCRIPTION_BLACKLIST))
+                        changed = true
+                    }
                     break
                 }
             }
@@ -111,7 +125,9 @@ class VpnSubscriptionRepository(context: Context) {
                 arr.put(serialize(VpnSubscription(
                     id = DEFAULT_SUBSCRIPTION_ID,
                     name = cachedDefaultName(),
-                    url = cachedDefaultUrl()
+                    url = cachedDefaultUrl(),
+                    whitelist = DEFAULT_SUBSCRIPTION_WHITELIST,
+                    blacklist = DEFAULT_SUBSCRIPTION_BLACKLIST
                 )))
                 changed = true
             }
@@ -120,14 +136,22 @@ class VpnSubscriptionRepository(context: Context) {
     }
 
     /**
-     * Applies the name/url fetched from the repository's public manifest to the default
-     * subscription. Returns true when the stored default entry changed.
+     * Applies the name/url/whitelist/blacklist fetched from the repository's public manifest to
+     * the default subscription. Lists are null when the manifest did not carry that field, in
+     * which case the stored list is kept; when present they replace the local copy (GitHub is
+     * the source of truth for the default subscription). Returns true when the stored default
+     * entry changed.
      *
      * A changed URL invalidates every server previously fetched from the old URL: those
      * configs are dropped and the entry is marked stale (lastUpdated = 0) so the next
      * refresh refetches it. A name-only change keeps the servers and their stats.
      */
-    fun applyRemoteDefault(name: String, url: String): Boolean {
+    fun applyRemoteDefault(
+        name: String,
+        url: String,
+        whitelist: List<String>? = null,
+        blacklist: List<String>? = null
+    ): Boolean {
         val newName = name.trim()
         val newUrl = url.trim()
         if (newName.isEmpty() || !newUrl.startsWith("https://", ignoreCase = true)) return false
@@ -145,12 +169,15 @@ class VpnSubscriptionRepository(context: Context) {
             val old = deserialize(arr.getJSONObject(index))
             val urlChanged = old.url != newUrl
             val nameChanged = old.name != newName
+            val newWhite = VpnFilterRepository.normalize(whitelist ?: old.whitelist)
+            val newBlack = VpnFilterRepository.normalize(blacklist ?: old.blacklist)
+            val listsChanged = newWhite != old.whitelist || newBlack != old.blacklist
             prefs.edit()
                 .putString(KEY_DEFAULT_NAME_CACHE, newName)
                 .putString(KEY_DEFAULT_URL_CACHE, newUrl)
                 .putLong(KEY_DEFAULT_SYNCED_AT, System.currentTimeMillis())
                 .apply()
-            if (!urlChanged && !nameChanged) return false
+            if (!urlChanged && !nameChanged && !listsChanged) return false
 
             if (urlChanged) {
                 val configRepo = VpnConfigRepository(context)
@@ -178,10 +205,12 @@ class VpnSubscriptionRepository(context: Context) {
                     expireAt = 0L,
                     updateIntervalHours = 0,
                     webPageUrl = "",
-                    supportUrl = ""
+                    supportUrl = "",
+                    whitelist = newWhite,
+                    blacklist = newBlack
                 )
             } else {
-                old.copy(name = newName)
+                old.copy(name = newName, whitelist = newWhite, blacklist = newBlack)
             }
             arr.put(index, serialize(updated))
             saveArrayLocked(arr)
@@ -255,6 +284,8 @@ class VpnSubscriptionRepository(context: Context) {
         put("updateIntervalHours", s.updateIntervalHours)
         put("webPageUrl", s.webPageUrl)
         put("supportUrl", s.supportUrl)
+        put("whitelist", JSONArray(s.whitelist))
+        put("blacklist", JSONArray(s.blacklist))
     }
 
     private fun deserialize(j: JSONObject): VpnSubscription {
@@ -274,7 +305,16 @@ class VpnSubscriptionRepository(context: Context) {
             expireAt = j.optLong("expireAt", 0L),
             updateIntervalHours = j.optInt("updateIntervalHours", 0),
             webPageUrl = j.optString("webPageUrl", ""),
-            supportUrl = j.optString("supportUrl", "")
+            supportUrl = j.optString("supportUrl", ""),
+            whitelist = keywordList(j, "whitelist"),
+            blacklist = keywordList(j, "blacklist")
         )
+    }
+
+    private fun keywordList(j: JSONObject, key: String): List<String> {
+        val arr = j.optJSONArray(key) ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optString(i).trim().takeIf { it.isNotEmpty() }
+        }
     }
 }

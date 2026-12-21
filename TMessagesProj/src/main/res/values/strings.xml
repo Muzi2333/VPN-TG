@@ -12243,6 +12243,9 @@
     <string name="VpnFilterEditWhitelistTitle">Edit whitelist keyword</string>
     <string name="VpnFilterEditBlacklistTitle">Edit blacklist keyword</string>
     <string name="VpnFilterKeywordHint">Keyword (separate multiple with commas)</string>
+    <string name="VpnFilterBlacklistHint">Blacklist keywords (comma-separated)</string>
+    <string name="VpnFilterWhitelistHint">Whitelist keywords (comma-separated)</string>
+    <string name="VpnDefaultListsNote">The default subscription\'s name and URL come from the GitHub manifest; its whitelist/blacklist is overwritten on sync.</string>
     <string name="VpnFilterSave">Save</string>
     <string name="VpnFilterDelete">Delete</string>
     <string name="VpnFilterEdit">Edit</string>

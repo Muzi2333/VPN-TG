@@ -1,31 +1,25 @@
 package com.telegram.vpncore
 
 import android.content.Context
-import org.json.JSONArray
 import java.util.Locale
 
 /**
  * Keyword whitelist / blacklist applied to the server list on the VPN screen.
  *
+ * Lists belong to each subscription: every subscription carries its own [VpnSubscription.whitelist]
+ * and [VpnSubscription.blacklist], so filtering one subscription's servers never affects another's.
+ * A server is matched against the lists of the subscription it came from; servers added by hand
+ * (not linked to any subscription) are never hidden.
+ *
  * Nothing is deleted from storage: a server matching the blacklist (or missing from a
  * non-empty whitelist) is only hidden, so editing or clearing the keywords brings it back.
- * The blacklist starts with [DEFAULT_BLACKLIST]; the first read persists that list so the
- * user can edit or delete any entry (including all of them) without it being re-added.
  */
 class VpnFilterRepository(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val subscriptionRepository by lazy { VpnSubscriptionRepository(appContext) }
 
     companion object {
-        const val PREFS_FILE = "vpn_filter"
-        private const val KEY_WHITELIST = "whitelist"
-        private const val KEY_BLACKLIST = "blacklist"
-        private const val KEY_DEFAULTS_SEEDED = "defaults_seeded_v1"
-
-        /** Out-of-the-box blacklist keywords; the user may edit or delete any of them. */
-        val DEFAULT_BLACKLIST: List<String> = listOf("三网推荐", "避免晚高峰", "AWS", "高速专线")
-
         /** Splits comma/semicolon/newline separated input into trimmed, de-duplicated keywords. */
         fun splitKeywords(raw: String): List<String> = normalize(
             raw.split(',', '，', '\n', '\r', ';', '；', '、')
@@ -36,65 +30,34 @@ class VpnFilterRepository(context: Context) {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinctBy { it.lowercase(Locale.ROOT) }
-    }
 
-    init {
-        ensureDefaultsSeeded()
-    }
-
-    @Synchronized
-    private fun ensureDefaultsSeeded() {
-        if (prefs.contains(KEY_DEFAULTS_SEEDED)) return
-        prefs.edit()
-            .putString(KEY_WHITELIST, encode(emptyList()))
-            .putString(KEY_BLACKLIST, encode(DEFAULT_BLACKLIST))
-            .putBoolean(KEY_DEFAULTS_SEEDED, true)
-            .apply()
-    }
-
-    fun getWhitelist(): List<String> = read(KEY_WHITELIST)
-
-    fun getBlacklist(): List<String> = read(KEY_BLACKLIST)
-
-    fun setWhitelist(keywords: List<String>) {
-        prefs.edit().putString(KEY_WHITELIST, encode(normalize(keywords))).apply()
-    }
-
-    fun setBlacklist(keywords: List<String>) {
-        prefs.edit().putString(KEY_BLACKLIST, encode(normalize(keywords))).apply()
+        /**
+         * True when the server name passes the subscription's filter: the whitelist is
+         * applied first (empty = no restriction) and the blacklist removes matches after that.
+         */
+        fun passes(name: String, whitelist: List<String>, blacklist: List<String>): Boolean {
+            if (whitelist.isNotEmpty() && whitelist.none { name.contains(it, ignoreCase = true) }) {
+                return false
+            }
+            return blacklist.none { name.contains(it, ignoreCase = true) }
+        }
     }
 
     /**
-     * Keeps the servers allowed by the keywords. A non-empty whitelist requires a match;
-     * a blacklist match always hides the server; matching is case-insensitive against
-     * [VpnConfig.displayName].
+     * Keeps the servers allowed by the keywords of the subscription each server belongs to.
+     * Matching is case-insensitive against [VpnConfig.displayName].
      */
     fun filter(configs: List<VpnConfig>): List<VpnConfig> {
-        val whitelist = getWhitelist()
-        val blacklist = getBlacklist()
-        if (whitelist.isEmpty() && blacklist.isEmpty()) return configs
+        if (configs.isEmpty()) return configs
+        val subs = subscriptionRepository.getAll()
+        if (subs.isEmpty()) return configs
+        val owner = HashMap<String, VpnSubscription>()
+        for (sub in subs) {
+            for (id in sub.configIds) owner[id] = sub
+        }
         return configs.filter { config ->
-            val name = config.displayName
-            (whitelist.isEmpty() || whitelist.any { name.contains(it, ignoreCase = true) }) &&
-                blacklist.none { name.contains(it, ignoreCase = true) }
+            val sub = owner[config.id] ?: return@filter true
+            passes(config.displayName, sub.whitelist, sub.blacklist)
         }
-    }
-
-    private fun read(key: String): List<String> {
-        val raw = prefs.getString(key, "[]") ?: "[]"
-        return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { i ->
-                arr.optString(i).trim().takeIf { it.isNotEmpty() }
-            }
-        } catch (e: Exception) {
-            splitKeywords(raw)
-        }
-    }
-
-    private fun encode(keywords: List<String>): String {
-        val arr = JSONArray()
-        keywords.forEach { arr.put(it) }
-        return arr.toString()
     }
 }

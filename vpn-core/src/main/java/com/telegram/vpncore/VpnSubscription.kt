@@ -20,7 +20,12 @@ data class VpnSubscription(
     val expireAt: Long = 0L,        // unix seconds, 0 = never
     val updateIntervalHours: Int = 0, // panel's request, 0 = none
     val webPageUrl: String = "",
-    val supportUrl: String = ""
+    val supportUrl: String = "",
+    // Keyword filter owned by this subscription. Whitelist narrows the list first (empty =
+    // no restriction), then the blacklist removes matches. Matching is case-insensitive
+    // against VpnConfig.displayName.
+    val whitelist: List<String> = emptyList(),
+    val blacklist: List<String> = emptyList()
 ) {
     /**
      * How long to wait between automatic refreshes: never longer than [DEFAULT_REFRESH_MS]

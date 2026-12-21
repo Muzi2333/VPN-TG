@@ -37,8 +37,6 @@ class VpnSettingsActivity : BaseFragment() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private var subscriptionsContainer: LinearLayout? = null
-    private var whitelistContainer: LinearLayout? = null
-    private var blacklistContainer: LinearLayout? = null
     /** Mirrors the Auto-select switch; the repository holds the stored value. */
     private var autoSelectEnabled = true
     /**
@@ -400,20 +398,6 @@ class VpnSettingsActivity : BaseFragment() {
 
         root.addView(btnRow)
 
-        // ════════════════════ SECTION: KEYWORD FILTER ════════════════════
-        root.addView(sectionLabel(context, tr(R.string.VpnKeywordFilter)))
-
-        whitelistContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        root.addView(whitelistContainer)
-
-        blacklistContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        root.addView(blacklistContainer)
-        rebuildFilterUi(context)
-
         // ════════════════════ SECTION: SAVED CONFIGS ════════════════════
         root.addView(sectionLabel(context, tr(R.string.VpnSavedConfigurations)))
 
@@ -527,8 +511,16 @@ class VpnSettingsActivity : BaseFragment() {
         }
     }
 
-    private fun addSubscription(context: Context, name: String, url: String) {
-        val sub = VpnSubscription(name = name.ifBlank { VpnSubscription.DEFAULT_NAME }, url = url)
+    private fun addSubscription(
+        context: Context, name: String, url: String,
+        whitelist: List<String> = emptyList(), blacklist: List<String> = emptyList()
+    ) {
+        val sub = VpnSubscription(
+            name = name.ifBlank { VpnSubscription.DEFAULT_NAME },
+            url = url,
+            whitelist = VpnFilterRepository.normalize(whitelist),
+            blacklist = VpnFilterRepository.normalize(blacklist)
+        )
         subscriptionRepository.save(sub)
         rebuildSubscriptionsList(context)
         fetchSubscription(context, sub)
@@ -989,201 +981,15 @@ class VpnSettingsActivity : BaseFragment() {
         rebuildConfigsList()
     }
 
-    // ══════════════════════ KEYWORD FILTER ══════════════════════
-
-    private fun rebuildFilterUi(context: Context) {
-        val white = whitelistContainer ?: return
-        val black = blacklistContainer ?: return
-        rebuildKeywordCard(
-            context, white,
-            title = tr(R.string.VpnWhitelist),
-            subtitle = tr(R.string.VpnWhitelistSub),
-            emptyText = tr(R.string.VpnFilterEmptyWhitelist),
-            addLabel = tr(R.string.VpnFilterAddWhitelist),
-            keywords = filterRepository.getWhitelist(),
-            isWhitelist = true
-        )
-        rebuildKeywordCard(
-            context, black,
-            title = tr(R.string.VpnBlacklist),
-            subtitle = tr(R.string.VpnBlacklistSub),
-            emptyText = tr(R.string.VpnFilterEmptyBlacklist),
-            addLabel = tr(R.string.VpnFilterAddBlacklist),
-            keywords = filterRepository.getBlacklist(),
-            isWhitelist = false
-        )
-    }
-
-    private fun rebuildKeywordCard(
-        context: Context,
-        container: LinearLayout,
-        title: String,
-        subtitle: String,
-        emptyText: String,
-        addLabel: String,
-        keywords: List<String>,
-        isWhitelist: Boolean
-    ) {
-        val dp = { v: Int -> AndroidUtilities.dp(v.toFloat()) }
-        container.removeAllViews()
-
-        val accent = if (isWhitelist) COLOR_ACCENT else COLOR_RED
-        val chipBg = if (isWhitelist) COLOR_ACCENT_BG else COLOR_RED_BG
-
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = makeRoundRect(dp(16), Theme.getColor(Theme.key_windowBackgroundGray))
-            setPadding(dp(16), dp(14), dp(16), dp(12))
-            layoutParams = marginParams(bottom = dp(10))
-        }
-
-        card.addView(TextView(context).apply {
-            text = title
-            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-        })
-        card.addView(TextView(context).apply {
-            text = subtitle
-            setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
-            textSize = 12f
-            setPadding(0, dp(2), 0, dp(8))
-        })
-
-        if (keywords.isEmpty()) {
-            card.addView(TextView(context).apply {
-                text = emptyText
-                setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
-                textSize = 12f
-                setPadding(0, dp(2), 0, dp(4))
-            })
-        } else {
-            for (keyword in keywords) {
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = makeRoundRect(dp(8), chipBg)
-                    setPadding(dp(10), dp(6), dp(4), dp(6))
-                    layoutParams = marginParams(bottom = dp(6))
-                }
-                row.addView(TextView(context).apply {
-                    text = keyword
-                    setTextColor(accent)
-                    textSize = 13f
-                    typeface = Typeface.DEFAULT_BOLD
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener { showKeywordDialog(context, isWhitelist, keyword) }
-                })
-                row.addView(TextView(context).apply {
-                    text = "\u270E"
-                    textSize = 14f
-                    setTextColor(accent)
-                    setPadding(dp(8), dp(2), dp(8), dp(2))
-                    contentDescription = tr(R.string.VpnFilterEdit)
-                    setOnClickListener { showKeywordDialog(context, isWhitelist, keyword) }
-                })
-                row.addView(TextView(context).apply {
-                    text = "\u2715"
-                    textSize = 14f
-                    setTextColor(COLOR_RED)
-                    setPadding(dp(8), dp(2), dp(6), dp(2))
-                    contentDescription = tr(R.string.VpnFilterDelete)
-                    setOnClickListener {
-                        val current = if (isWhitelist) filterRepository.getWhitelist() else filterRepository.getBlacklist()
-                        saveKeywords(isWhitelist, current.filter { it != keyword })
-                    }
-                })
-                card.addView(row)
-            }
-        }
-
-        card.addView(TextView(context).apply {
-            text = addLabel
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(COLOR_ACCENT)
-            setPadding(0, dp(6), 0, dp(2))
-            setOnClickListener { showKeywordDialog(context, isWhitelist, null) }
-        })
-
-        container.addView(card)
-    }
-
-    private fun showKeywordDialog(context: Context, isWhitelist: Boolean, existing: String?) {
-        val dp = { v: Int -> AndroidUtilities.dp(v.toFloat()) }
-        val layout = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
-        }
-        val input = EditTextBoldCursor(context).apply {
-            hint = tr(R.string.VpnFilterKeywordHint)
-            textSize = 16f
-            setSingleLine(true)
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-            setHintTextColor(Theme.getColor(Theme.key_dialogTextHint))
-            setCursorColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4))
-            setCursorWidth(1.5f)
-            setLineColors(
-                Theme.getColor(Theme.key_windowBackgroundWhiteInputField),
-                Theme.getColor(Theme.key_windowBackgroundWhiteInputFieldActivated),
-                Theme.getColor(Theme.key_text_RedRegular)
-            )
-            background = null
-            setPadding(0, dp(8), 0, dp(8))
-            if (existing != null) {
-                setText(existing)
-                setSelection(existing.length)
-            }
-        }
-        layout.addView(input)
-
-        val titleRes = when {
-            isWhitelist && existing == null -> R.string.VpnFilterAddWhitelistTitle
-            isWhitelist -> R.string.VpnFilterEditWhitelistTitle
-            existing == null -> R.string.VpnFilterAddBlacklistTitle
-            else -> R.string.VpnFilterEditBlacklistTitle
-        }
-
-        val builder = AlertDialog.Builder(context)
-            .setTitle(tr(titleRes))
-            .setView(layout)
-            .setPositiveButton(tr(R.string.VpnFilterSave)) { _, _ ->
-                val parsed = VpnFilterRepository.splitKeywords(input.text.toString())
-                val current = if (isWhitelist) filterRepository.getWhitelist() else filterRepository.getBlacklist()
-                if (existing == null) {
-                    if (parsed.isNotEmpty()) {
-                        saveKeywords(isWhitelist, VpnFilterRepository.normalize(current + parsed))
-                    }
-                } else {
-                    // Clearing the field while editing removes the keyword. New keywords take
-                    // the old one's place so the list keeps its order.
-                    val updated = current.flatMap { if (it == existing) parsed else listOf(it) }
-                    saveKeywords(isWhitelist, VpnFilterRepository.normalize(updated))
-                }
-            }
-            .setNegativeButton(tr(R.string.VpnCancel), null)
-        if (existing != null) {
-            builder.setNeutralButton(tr(R.string.VpnFilterDelete)) { _, _ ->
-                val current = if (isWhitelist) filterRepository.getWhitelist() else filterRepository.getBlacklist()
-                saveKeywords(isWhitelist, current.filter { it != existing })
-            }
-        }
-        builder.show()
-    }
-
-    private fun saveKeywords(isWhitelist: Boolean, keywords: List<String>) {
-        if (isWhitelist) filterRepository.setWhitelist(keywords) else filterRepository.setBlacklist(keywords)
-        val ctx = context ?: return
-        rebuildFilterUi(ctx)
-        reloadConfigs()
-        // If the active server was just hidden and auto-select is on, move to a visible one.
-        if (autoSelectEnabled) applyAutoSelect(ctx)
-    }
-
     // ══════════════════════ SUBSCRIPTIONS ══════════════════════════
 
-    /** Renames a subscription or points it at a different URL (not used for the bundled default). */
+    /**
+     * Edits a subscription: name/URL for user-added ones, and the whitelist/blacklist of
+     * every subscription. The bundled default's name and URL are read-only (they follow the
+     * GitHub manifest); its lists can still be edited locally until the next sync.
+     */
     private fun showEditSubscriptionDialog(context: Context, sub: VpnSubscription) {
+        val isDefault = sub.id == VpnSubscriptionRepository.DEFAULT_SUBSCRIPTION_ID
         val dp = { v: Int -> AndroidUtilities.dp(v.toFloat()) }
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1207,13 +1013,37 @@ class VpnSettingsActivity : BaseFragment() {
         }
         val nameInput = field(tr(R.string.VpnSubscriptionNameLabel)).apply {
             setText(sub.name)
+            if (isDefault) {
+                isFocusable = false
+                isLongClickable = false
+            }
         }
         val urlInput = field(tr(R.string.VpnSubscriptionUrlLabel)).apply {
             setText(sub.url)
-            setSelection(text.length)
+            if (isDefault) {
+                isFocusable = false
+                isLongClickable = false
+            } else {
+                setSelection(text.length)
+            }
         }
         layout.addView(nameInput)
         layout.addView(urlInput)
+        if (isDefault) {
+            layout.addView(TextView(context).apply {
+                text = tr(R.string.VpnDefaultListsNote)
+                setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
+                textSize = 11f
+                setPadding(0, 0, 0, dp(6))
+            })
+        }
+        fun keywordField(hintText: String, keywords: List<String>) = field(hintText).apply {
+            setText(keywords.joinToString(", "))
+        }
+        val whiteInput = keywordField(tr(R.string.VpnFilterWhitelistHint), sub.whitelist)
+        val blackInput = keywordField(tr(R.string.VpnFilterBlacklistHint), sub.blacklist)
+        layout.addView(whiteInput)
+        layout.addView(blackInput)
 
         AlertDialog.Builder(context)
             .setTitle(tr(R.string.VpnEditSubscriptionTitle))
@@ -1221,10 +1051,16 @@ class VpnSettingsActivity : BaseFragment() {
             .setPositiveButton(tr(R.string.VpnFilterSave)) { _, _ ->
                 val typedName = nameInput.text.toString().trim()
                 val url = urlInput.text.toString().trim()
-                if (url.isNotEmpty()) {
+                val whitelist = VpnFilterRepository.splitKeywords(whiteInput.text.toString())
+                val blacklist = VpnFilterRepository.splitKeywords(blackInput.text.toString())
+                if (isDefault) {
+                    updateDefaultSubscriptionLists(context, sub, whitelist, blacklist)
+                } else if (url.isNotEmpty()) {
                     when (val target = SubscriptionImport.unwrap(url)) {
                         is SubscriptionImport.Result.Subscription ->
-                            updateSubscription(context, sub, typedName.ifBlank { sub.name }, target.url)
+                            updateSubscription(
+                                context, sub, typedName.ifBlank { sub.name }, target.url, whitelist, blacklist
+                            )
                         is SubscriptionImport.Result.Rejected -> toast(target.message, Toast.LENGTH_LONG)
                         is SubscriptionImport.Result.NotSubscription ->
                             toast(tr(R.string.VpnEnterHttpsSubscriptionUrl), Toast.LENGTH_LONG)
@@ -1235,12 +1071,37 @@ class VpnSettingsActivity : BaseFragment() {
             .show()
     }
 
-    private fun updateSubscription(context: Context, original: VpnSubscription, name: String, url: String) {
+    /** Saves the keyword lists of the bundled default subscription (GitHub overwrites them on sync). */
+    private fun updateDefaultSubscriptionLists(
+        context: Context, original: VpnSubscription, whitelist: List<String>, blacklist: List<String>
+    ) {
+        val current = subscriptionRepository.getById(original.id) ?: return
+        val white = VpnFilterRepository.normalize(whitelist)
+        val black = VpnFilterRepository.normalize(blacklist)
+        if (white == current.whitelist && black == current.blacklist) return
+        subscriptionRepository.save(current.copy(whitelist = white, blacklist = black))
+        reloadConfigs()
+        rebuildSubscriptionsList(context)
+        // A hidden active server is replaced by a visible one when auto-select is on.
+        if (autoSelectEnabled) applyAutoSelect(context)
+    }
+
+    private fun updateSubscription(
+        context: Context, original: VpnSubscription, name: String, url: String,
+        whitelist: List<String>, blacklist: List<String>
+    ) {
         val current = subscriptionRepository.getById(original.id) ?: original
         val newName = name.trim().ifBlank { current.name.ifBlank { VpnSubscription.DEFAULT_NAME } }
+        val newWhite = VpnFilterRepository.normalize(whitelist)
+        val newBlack = VpnFilterRepository.normalize(blacklist)
         if (url == current.url) {
-            subscriptionRepository.save(current.copy(name = newName))
+            if (newName == current.name && newWhite == current.whitelist && newBlack == current.blacklist) return
+            subscriptionRepository.save(
+                current.copy(name = newName, whitelist = newWhite, blacklist = newBlack)
+            )
+            reloadConfigs()
             rebuildSubscriptionsList(context)
+            if (autoSelectEnabled) applyAutoSelect(context)
             return
         }
         // A new URL means the old servers no longer belong to it: drop them, stop the
@@ -1267,7 +1128,9 @@ class VpnSettingsActivity : BaseFragment() {
             expireAt = 0L,
             updateIntervalHours = 0,
             webPageUrl = "",
-            supportUrl = ""
+            supportUrl = "",
+            whitelist = newWhite,
+            blacklist = newBlack
         )
         subscriptionRepository.save(updated)
         reloadConfigs()
@@ -1300,8 +1163,12 @@ class VpnSettingsActivity : BaseFragment() {
         }
         val nameInput = field(tr(R.string.VpnSubscriptionNameLabel))
         val urlInput = field(tr(R.string.VpnSubscriptionUrlLabel))
+        val whiteInput = field(tr(R.string.VpnFilterWhitelistHint))
+        val blackInput = field(tr(R.string.VpnFilterBlacklistHint))
         layout.addView(nameInput)
         layout.addView(urlInput)
+        layout.addView(whiteInput)
+        layout.addView(blackInput)
 
         AlertDialog.Builder(context)
             .setTitle(tr(R.string.VpnAddSubscriptionTitle))
@@ -1309,10 +1176,14 @@ class VpnSettingsActivity : BaseFragment() {
             .setPositiveButton(tr(R.string.VpnAdd)) { _, _ ->
                 val typedName = nameInput.text.toString().trim()
                 val url = urlInput.text.toString().trim()
+                val whitelist = VpnFilterRepository.splitKeywords(whiteInput.text.toString())
+                val blacklist = VpnFilterRepository.splitKeywords(blackInput.text.toString())
                 if (url.isNotEmpty()) {
                     when (val target = SubscriptionImport.unwrap(url)) {
                         is SubscriptionImport.Result.Subscription ->
-                            addSubscription(context, typedName.ifBlank { target.name }, target.url)
+                            addSubscription(
+                                context, typedName.ifBlank { target.name }, target.url, whitelist, blacklist
+                            )
                         is SubscriptionImport.Result.Rejected -> toast(target.message, Toast.LENGTH_LONG)
                         is SubscriptionImport.Result.NotSubscription ->
                             toast(tr(R.string.VpnEnterHttpsSubscriptionUrl), Toast.LENGTH_LONG)
@@ -1565,8 +1436,18 @@ class VpnSettingsActivity : BaseFragment() {
             }
 
             if (isDefault) {
-                // The bundled default cannot be deleted or edited locally — its name/URL follow
-                // the repository manifest — but it can be switched off and back on.
+                // Name/URL of the bundled default follow the repository manifest, but its
+                // keyword lists are editable here; it can also be switched off and back on.
+                val editBtn = TextView(context).apply {
+                    text = "\u270E"
+                    textSize = 13f
+                    setTextColor(COLOR_ACCENT)
+                    setPadding(dp(8), dp(4), dp(2), dp(4))
+                    contentDescription = tr(R.string.VpnFilterEdit)
+                    setOnClickListener { showEditSubscriptionDialog(context, sub) }
+                }
+                row.addView(editBtn)
+
                 val toggleBtn = TextView(context).apply {
                     text = tr(
                         if (enabled) R.string.VpnDisableSubscription else R.string.VpnEnableSubscription

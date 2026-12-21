@@ -34,6 +34,13 @@ object DefaultSubscriptionManifest {
 
     private val MANIFEST_URLS = listOf(RAW_URL, JSDELIVR_URL, FASTLY_URL)
 
+    private data class Manifest(
+        val name: String,
+        val url: String,
+        val whitelist: List<String>?,
+        val blacklist: List<String>?
+    )
+
     /**
      * Downloads the latest manifest (best effort, blocking — call from a background thread)
      * and applies it to the default subscription. Returns true when the stored default changed.
@@ -43,15 +50,17 @@ object DefaultSubscriptionManifest {
         val appContext = context.applicationContext
         val manifest = fetch() ?: return false
         return try {
-            VpnSubscriptionRepository(appContext).applyRemoteDefault(manifest.first, manifest.second)
+            VpnSubscriptionRepository(appContext).applyRemoteDefault(
+                manifest.name, manifest.url, manifest.whitelist, manifest.blacklist
+            )
         } catch (e: Exception) {
             Log.w(TAG, "Could not apply default subscription manifest: ${e.javaClass.simpleName}")
             false
         }
     }
 
-    /** Returns (name, url) from the first reachable valid mirror, or null. Never logs the URL. */
-    private fun fetch(): Pair<String, String>? {
+    /** Returns the parsed manifest from the first reachable valid mirror, or null. Never logs the URL. */
+    private fun fetch(): Manifest? {
         for (url in MANIFEST_URLS) {
             try {
                 val text = download(url) ?: continue
@@ -61,7 +70,12 @@ object DefaultSubscriptionManifest {
                 if (name.isNotEmpty() && subUrl.length <= 2048 &&
                     subUrl.startsWith("https://", ignoreCase = true)
                 ) {
-                    return name to subUrl
+                    return Manifest(
+                        name = name,
+                        url = subUrl,
+                        whitelist = keywordArray(json, "whitelist"),
+                        blacklist = keywordArray(json, "blacklist")
+                    )
                 }
                 Log.w(TAG, "Ignoring invalid default subscription manifest from $url")
             } catch (e: Exception) {
@@ -69,6 +83,13 @@ object DefaultSubscriptionManifest {
             }
         }
         return null
+    }
+
+    /** Null when the manifest has no such field (keep the stored list); normalized when present. */
+    private fun keywordArray(json: JSONObject, key: String): List<String>? {
+        val arr = json.optJSONArray(key) ?: return null
+        val list = (0 until arr.length()).map { arr.optString(it) }
+        return VpnFilterRepository.normalize(list)
     }
 
     private fun download(url: String): String? {
