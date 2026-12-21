@@ -3,8 +3,6 @@ import org.gradle.nativeplatform.platform.internal.DefaultNativePlatform
 apply plugin: 'com.android.library'
 apply plugin: 'org.telegram.build-plugin'
 apply plugin: 'idea'
-apply plugin: 'kotlin-android'
-apply plugin: 'kotlin-parcelize'
 
 idea {
     module {
