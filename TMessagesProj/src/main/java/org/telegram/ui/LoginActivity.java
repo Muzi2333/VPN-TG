@@ -330,7 +330,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     private Dialog permissionsShowDialog;
     private ArrayList<String> permissionsItems = new ArrayList<>();
     private ArrayList<String> permissionsShowItems = new ArrayList<>();
-    private boolean checkPermissions = true;
+    private boolean checkPermissions = false;
     private boolean checkShowPermissions = true;
     private boolean newAccount;
     private boolean syncContacts = true;
@@ -1508,7 +1508,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         if (needFloatingButton) {
             if (page == VIEW_PHONE_INPUT) {
-                checkPermissions = true;
+                checkPermissions = false;
                 checkShowPermissions = true;
             }
             currentDoneType = DONE_TYPE_ACTION;

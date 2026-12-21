@@ -86,6 +86,7 @@ import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 
+import com.telegram.vpncore.VpnProxyManager;
 import com.google.android.gms.common.api.Status;
 import com.google.common.primitives.Longs;
 import com.google.firebase.appindexing.Action;
@@ -1556,7 +1557,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         long push_topic_id = 0;
         int push_enc_id = 0;
         int push_msg_id = 0;
-        int open_settings = 0;
+        int open_settings = intent.getIntExtra("open_settings", 0);
         int open_widget_edit = -1;
         int open_widget_edit_type = -1;
         int open_new_dialog = 0;
@@ -6194,13 +6195,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         }
                         localeDialog = null;
                     } else if (dialog == proxyErrorDialog) {
-                        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
-                        SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
-                        editor.putBoolean("proxy_enabled", false);
-                        editor.commit();
-                        ConnectionsManager.setProxySettings(false, null);
-                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
                         proxyErrorDialog = null;
+                        // When the VPN proxy is active, the local xray SOCKS5 proxy is the
+                        // current proxy; a transient connection failure must not silently
+                        // disable it (or proxy_enabled_calls) — the VPN owns its proxy state.
+                        // Only the proxy teardown is skipped: visibleDialogs.remove(dialog)
+                        // below still has to run, or the dismissed dialog leaks into the list.
+                        if (!VpnProxyManager.Companion.getInstance(ApplicationLoader.applicationContext).isRunning()) {
+                            SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
+                            editor.putBoolean("proxy_enabled", false);
+                            editor.commit();
+                            ConnectionsManager.setProxySettings(false, null);
+                            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
+                        }
                     }
                 }
                 visibleDialogs.remove(dialog);
