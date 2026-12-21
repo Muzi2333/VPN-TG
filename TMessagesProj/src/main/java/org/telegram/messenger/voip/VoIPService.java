@@ -131,6 +131,7 @@ import org.telegram.tgnet.Vector;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_phone;
 import org.telegram.tgnet.tl.TL_update;
+import org.telegram.utils.proxy.ProxySettings;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -3725,7 +3726,15 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 			final String persistentStateFilePath = new File(ApplicationLoader.applicationContext.getCacheDir(), "voip_persistent_state.json").getAbsolutePath();
 
 			// endpoints
-			final boolean forceTcp = preferences.getBoolean("dbg_force_tcp_in_calls", false);
+			// VPN TG: when Telegram's proxy is the local SOCKS5 tunnel owned by the VPN,
+			// private voice/video calls have to use it too. Upstream 13.4.6 removed this
+			// wiring, so calls went direct while messages still used the tunnel.
+			final boolean dbgForceTcp = preferences.getBoolean("dbg_force_tcp_in_calls", false);
+			final ProxySettings callProxySettings = ProxySettings.fromSharedPreferences(preferences);
+			final boolean useProxyForCalls = preferences.getBoolean("proxy_enabled", false)
+					&& callProxySettings.isValid()
+					&& callProxySettings.getType() == ProxySettings.Type.SOCKS5;
+			final boolean forceTcp = dbgForceTcp || useProxyForCalls;
 			final int endpointType = forceTcp ? Instance.ENDPOINT_TYPE_TCP_RELAY : Instance.ENDPOINT_TYPE_UDP_RELAY;
 			final Instance.Endpoint[] endpoints = new Instance.Endpoint[privateCall.connections.size()];
 			ArrayList<Long> reflectorIds = new ArrayList<>();
@@ -3746,8 +3755,18 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 					endpoints[i].reflectorId = reflectorIdMapping.getOrDefault(endpoints[i].id, 0);
 				}
 			}
-			if (forceTcp) {
+			if (dbgForceTcp) {
 				AndroidUtilities.runOnUIThread(() -> Toast.makeText(VoIPService.this, "This call uses TCP which will degrade its quality.", Toast.LENGTH_SHORT).show());
+			}
+
+			// VPN TG: hand the local SOCKS5 proxy to tgcalls. The JNI bridge turns
+			// Instance.Proxy into descriptor.proxy, which the native networking layer
+			// uses for the call's TCP relay connection (and disables P2P/UDP).
+			Instance.Proxy proxy = null;
+			if (useProxyForCalls) {
+				proxy = new Instance.Proxy(
+						callProxySettings.getAddress(), callProxySettings.getPort(),
+						callProxySettings.getUser(), callProxySettings.getPassword());
 			}
 
 			// encryption key
@@ -3769,7 +3788,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 			}
 			// init
 			NativeInstance.setOwnAudioLevelMeter(true);
-			tgVoip[CAPTURE_DEVICE_CAMERA] = Instance.makeInstance(privateCall.protocol.library_versions.get(0), config, persistentStateFilePath, endpoints, null, getNetworkType(), encryptionKey, remoteSink[CAPTURE_DEVICE_CAMERA], captureDevice[CAPTURE_DEVICE_CAMERA], (uids, levels, voice) -> {
+			tgVoip[CAPTURE_DEVICE_CAMERA] = Instance.makeInstance(privateCall.protocol.library_versions.get(0), config, persistentStateFilePath, endpoints, proxy, getNetworkType(), encryptionKey, remoteSink[CAPTURE_DEVICE_CAMERA], captureDevice[CAPTURE_DEVICE_CAMERA], (uids, levels, voice) -> {
 				if (sharedInstance == null || privateCall == null) {
 					return;
 				}

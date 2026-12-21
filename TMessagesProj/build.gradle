@@ -343,7 +343,10 @@ task applyVpnTgNativePatches {
         if (applicable) {
             project.exec { commandLine 'git', '-C', repo, 'apply', patch }
         } else {
-            logger.lifecycle('VPN TG: native SOCKS5 patch does not apply to this tgcalls version; skipping')
+            // A silently skipped patch means calls would go out direct while messages
+            // use the VPN. Fail loudly instead and update patches/tgcalls-socks5.patch
+            // for the new tgcalls revision.
+            throw new GradleException('VPN TG: native SOCKS5 patch does not apply to this tgcalls version. Update patches/tgcalls-socks5.patch for the current submodule revision before building.')
         }
     }
 }

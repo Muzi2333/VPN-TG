@@ -3,23 +3,8 @@
   "required_files": [
     ".github/workflows/build-release.yml",
     ".github/workflows/upstream-sync.yml",
-    "scripts/sync-upstream.sh",
-    "scripts/verify-patches.py",
-    "patches/tgcalls-socks5.patch",
-    "vpn-default-subscription.json",
-    "vpn-core/build.gradle",
-    "vpn-core/libs/libbox.aar",
-    "vpn-core/src/main/java/com/telegram/vpncore/VpnAutoConnect.kt",
-    "vpn-core/src/main/java/com/telegram/vpncore/VpnConfigRepository.kt",
-    "vpn-core/src/main/java/com/telegram/vpncore/VpnFilterRepository.kt",
-    "vpn-core/src/main/java/com/telegram/vpncore/VpnProxyManager.kt",
-    "vpn-core/src/main/java/com/telegram/vpncore/VpnSubscription.kt",
-    "vpn-core/src/main/java/com/telegram/vpncore/VpnSubscriptionRepository.kt",
-    "vpn-core/src/main/java/com/telegram/vpncore/DefaultSubscriptionManifest.kt",
-    "vpn-core/src/main/java/com/telegram/vpncore/SubscriptionUpdater.kt",
-    "vpn-core/src/main/java/com/telegram/vpncore/SingBoxConfigGenerator.kt",
-    "patches/patch-integrity.json",
     "TMessagesProj/src/main/java/org/telegram/messenger/VpnOutgoingKeeper.java",
+    "TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java",
     "TMessagesProj/src/main/java/org/telegram/ui/AboutAppActivity.java",
     "TMessagesProj/src/main/java/org/telegram/ui/vpn/TelegramProxyBridge.kt",
     "TMessagesProj/src/main/java/org/telegram/ui/vpn/VpnSettingsActivity.kt",
@@ -28,10 +13,28 @@
     "TMessagesProj/src/main/res/values-zh/strings.xml",
     "TMessagesProj_AppStandalone/src/main/java/org/telegram/messenger/GithubUpdaterController.java",
     "TMessagesProj_AppStandalone/src/main/java/org/telegram/messenger/UpdateCheckJobService.java",
-    "TMessagesProj_AppStandalone/src/main/java/org/telegram/messenger/UpdateDownloadService.java"
+    "TMessagesProj_AppStandalone/src/main/java/org/telegram/messenger/UpdateDownloadService.java",
+    "patches/patch-integrity.json",
+    "patches/tgcalls-socks5.patch",
+    "scripts/sync-upstream.sh",
+    "scripts/verify-patches.py",
+    "vpn-core/build.gradle",
+    "vpn-core/libs/libbox.aar",
+    "vpn-core/src/main/java/com/telegram/vpncore/DefaultSubscriptionManifest.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/SingBoxConfigGenerator.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/SubscriptionUpdater.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnAutoConnect.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnConfigRepository.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnFilterRepository.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnProxyManager.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnSubscription.kt",
+    "vpn-core/src/main/java/com/telegram/vpncore/VpnSubscriptionRepository.kt",
+    "vpn-default-subscription.json"
   ],
   "markers": {
-    "gradle.properties": ["APP_PACKAGE=io.github.muzi2333.vpntg"],
+    "gradle.properties": [
+      "APP_PACKAGE=io.github.muzi2333.vpntg"
+    ],
     "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java": [
       "public static int APP_ID = BuildConfig.TG_APP_ID;",
       "BuildConfig.TG_APP_HASH"
@@ -122,6 +125,17 @@
     "vpn-default-subscription.json": [
       "\"whitelist\"",
       "\"blacklist\""
+    ],
+    "TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java": [
+      "org.telegram.utils.proxy.ProxySettings;",
+      "final boolean useProxyForCalls",
+      "endpoints, proxy, getNetworkType()",
+      "new Instance.Proxy("
+    ],
+    "patches/tgcalls-socks5.patch": [
+      "VPN TG: hold packets until the SOCKS5 CONNECT reply arrives.",
+      "std::optional<Proxy> _proxy",
+      "proxy_(std::move(proxy))"
     ]
   },
   "forbidden": {
@@ -136,6 +150,9 @@
     "vpn-core/src/main/java/com/telegram/vpncore/VpnFilterRepository.kt": [
       "PREFS_FILE = \"vpn_filter\"",
       "fun setBlacklist("
+    ],
+    "TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java": [
+      "endpoints, null, getNetworkType()"
     ]
   }
 }
