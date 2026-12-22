@@ -3,6 +3,7 @@
   "required_files": [
     ".github/workflows/build-release.yml",
     ".github/workflows/upstream-sync.yml",
+    "AGENTS.md",
     "TMessagesProj/src/main/java/org/telegram/messenger/VpnOutgoingKeeper.java",
     "TMessagesProj/src/main/java/org/telegram/messenger/voip/VoIPService.java",
     "TMessagesProj/src/main/java/org/telegram/ui/AboutAppActivity.java",
@@ -32,6 +33,11 @@
     "vpn-default-subscription.json"
   ],
   "markers": {
+    "AGENTS.md": [
+      "多 AI / Agent 协作规范",
+      "patches/patch-integrity.json",
+      "verify-patches.py"
+    ],
     "gradle.properties": [
       "APP_PACKAGE=io.github.muzi2333.vpntg"
     ],
