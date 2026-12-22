@@ -135,7 +135,12 @@
     "patches/tgcalls-socks5.patch": [
       "VPN TG: hold packets until the SOCKS5 CONNECT reply arrives.",
       "std::optional<Proxy> _proxy",
-      "proxy_(std::move(proxy))"
+      "proxy_(std::move(proxy))",
+      "RawTcpSocket::ConsumeHandshakeByte",
+      "ReflectorRelayPortFactory",
+      "relayProxy = *_proxy;",
+      "_enableP2P && !_proxy",
+      "(_proxy && server.login != \"reflector\")"
     ]
   },
   "forbidden": {

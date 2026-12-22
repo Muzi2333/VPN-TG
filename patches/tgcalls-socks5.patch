@@ -1,3 +1,73 @@
+diff --git a/tgcalls/v2/InstanceV2CompatImpl.cpp b/tgcalls/v2/InstanceV2CompatImpl.cpp
+index 0d2d395..eddd381 100644
+--- a/tgcalls/v2/InstanceV2CompatImpl.cpp
++++ b/tgcalls/v2/InstanceV2CompatImpl.cpp
+@@ -631,7 +631,11 @@ public:
+         _networkMonitorFactory = PlatformInterface::SharedInstance()->createNetworkMonitorFactory();
+         _socketFactory = std::make_unique<webrtc::BasicPacketSocketFactory>(_threads->getNetworkThread()->socketserver());
+         _networkManager = std::make_unique<webrtc::BasicNetworkManager>(webrtc::CreateEnvironment(), _threads->getNetworkThread()->socketserver(), _networkMonitorFactory.get());
+-        _relayPortFactory = std::make_unique<ReflectorRelayPortFactory>(_rtcServers, false, 0, _threads->getNetworkThread()->socketserver(), getCustomParameterBoolDefaultTrue(_customParameters, "network_reflector_resolve_remote_candidate_ip"));
++        std::optional<Proxy> relayProxy;
++        if (_proxy) {
++            relayProxy = *_proxy;
++        }
++        _relayPortFactory = std::make_unique<ReflectorRelayPortFactory>(_rtcServers, false, 0, _threads->getNetworkThread()->socketserver(), getCustomParameterBoolDefaultTrue(_customParameters, "network_reflector_resolve_remote_candidate_ip"), relayProxy);
+ 
+         auto portAllocator = std::make_unique<webrtc::BasicPortAllocator>(webrtc::CreateEnvironment(), _networkManager.get(), _socketFactory.get(), nullptr, _relayPortFactory.get());
+ 
+@@ -665,7 +669,7 @@ public:
+         peerConnectionDependencies.allocator = std::move(portAllocator);
+ 
+         webrtc::PeerConnectionInterface::RTCConfiguration peerConnectionConfiguration;
+-        if (_enableP2P) {
++        if (_enableP2P && !_proxy) {
+             peerConnectionConfiguration.type = webrtc::PeerConnectionInterface::IceTransportsType::kAll;
+         } else {
+             peerConnectionConfiguration.type = webrtc::PeerConnectionInterface::IceTransportsType::kRelay;
+@@ -681,7 +685,7 @@ public:
+         peerConnectionConfiguration.prioritize_most_likely_ice_candidate_pairs = true;
+ 
+         for (auto &server : _rtcServers) {
+-            if (server.isTcp) {
++            if (server.isTcp || (_proxy && server.login != "reflector")) {
+                 continue;
+             }
+ 
+diff --git a/tgcalls/v2/InstanceV2ReferenceImpl.cpp b/tgcalls/v2/InstanceV2ReferenceImpl.cpp
+index 216b989..2128e9f 100644
+--- a/tgcalls/v2/InstanceV2ReferenceImpl.cpp
++++ b/tgcalls/v2/InstanceV2ReferenceImpl.cpp
+@@ -791,7 +791,11 @@ public:
+         _networkMonitorFactory = PlatformInterface::SharedInstance()->createNetworkMonitorFactory();
+         _socketFactory = std::make_unique<webrtc::BasicPacketSocketFactory>(_threads->getNetworkThread()->socketserver());
+         _networkManager = std::make_unique<webrtc::BasicNetworkManager>(webrtc::CreateEnvironment(createFieldTrials()), _threads->getNetworkThread()->socketserver(), _networkMonitorFactory.get());
+-        _relayPortFactory = std::make_unique<ReflectorRelayPortFactory>(_rtcServers, false, 0, _threads->getNetworkThread()->socketserver(), getCustomParameterBoolDefaultTrue(_customParameters, "network_reflector_resolve_remote_candidate_ip"));
++        std::optional<Proxy> relayProxy;
++        if (_proxy) {
++            relayProxy = *_proxy;
++        }
++        _relayPortFactory = std::make_unique<ReflectorRelayPortFactory>(_rtcServers, false, 0, _threads->getNetworkThread()->socketserver(), getCustomParameterBoolDefaultTrue(_customParameters, "network_reflector_resolve_remote_candidate_ip"), relayProxy);
+         
+         auto portAllocator = std::make_unique<webrtc::BasicPortAllocator>(webrtc::CreateEnvironment(createFieldTrials()), _networkManager.get(), _socketFactory.get(), nullptr, _relayPortFactory.get());
+ 
+@@ -825,7 +829,7 @@ public:
+         peerConnectionDependencies.allocator = std::move(portAllocator);
+ 
+         webrtc::PeerConnectionInterface::RTCConfiguration peerConnectionConfiguration;
+-        if (_enableP2P) {
++        if (_enableP2P && !_proxy) {
+             peerConnectionConfiguration.type = webrtc::PeerConnectionInterface::IceTransportsType::kAll;
+         } else {
+             peerConnectionConfiguration.type = webrtc::PeerConnectionInterface::IceTransportsType::kRelay;
+@@ -843,7 +847,7 @@ public:
+         const bool allowHostnameIceServers = getCustomParameterBoolDefaultTrue(_customParameters, "network_reference_allow_hostname_ice_servers");
+ 
+         for (auto &server : _rtcServers) {
+-            if (server.isTcp) {
++            if (server.isTcp || (_proxy && server.login != "reflector")) {
+                 continue;
+             }
+ 
 diff --git a/tgcalls/v2/NativeNetworkingImpl.cpp b/tgcalls/v2/NativeNetworkingImpl.cpp
 index c91c672..e0287b4 100644
 --- a/tgcalls/v2/NativeNetworkingImpl.cpp
