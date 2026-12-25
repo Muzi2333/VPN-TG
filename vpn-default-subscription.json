@@ -2,7 +2,7 @@
   "name": "赔钱机场",
   "url": "https://dasho.pqjc.site/api/v1/pq/cdc9b46f88518bb07d25b2847db94d80",
   "whitelist": [],
-  "blacklist": ["三网推荐", "避免晚高峰", "AWS", "高速专线"],
+  "blacklist": ["三网推荐", "避免晚高峰", "AWS", "高速专线", "："],
   "updated_at": "2026-12-22",
   "note": "Bundled default subscription for VPN TG. The app fetches this file from GitHub on startup/refresh, keeps the last good values locally, and falls back to the values compiled into the APK when GitHub is unreachable. whitelist/blacklist control the keyword filter for the default subscription (GitHub is the source of truth: the local copy is overwritten on every sync). To rotate or rename the default subscription, edit name/url here on the main branch — no app update is required."
 }
